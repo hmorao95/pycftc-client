@@ -39,8 +39,7 @@ helpers. Fix shared bugs there, release a tag, then bump the pin here.
 What stays here: the report registry (`DATASETS`: ids, families, combined
 flag), the field-name decoder (`parse_field`: measure, trader category, side,
 crop year), SoQL query building, the market listing collapsed by code
-(`markets`), typing the rows, the tidy mapping (`_to_tidy`), the row-hash
-comparison for wide incremental updates (`_select_new`), the Socrata error
+(`markets`), typing the rows, the tidy mapping (`_to_tidy`), the Socrata error
 message and the CLI commands.
 
 ## Setup

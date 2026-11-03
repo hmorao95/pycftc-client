@@ -1812,9 +1812,14 @@ class CotClient:
         tidy = bool(kwargs.get("tidy"))
         fresh = self._fetch(report, kwargs)
         keys, values, date_col = self._key_value(fresh, tidy=tidy)
-        prior = read_existing(_readable(existing, fresh), fresh, _numeric(values))
-        new = _select_new(
-            fresh, prior, keys, values, date_col, include_revisions=include_revisions
+        prior = read_existing(existing, fresh, _numeric(values))
+        new = select_new(
+            fresh,
+            prior,
+            keys,
+            values,
+            include_revisions=include_revisions,
+            date_cols=(date_col,),
         )
         _log.info(
             "%s: %d new/revised rows versus the existing extract", report, len(new)
@@ -1858,12 +1863,12 @@ class CotClient:
             options["start"] = (last - pd.Timedelta(days=lookback_days)).date()
         fresh = self._fetch(report, options)
         keys, values, _ = self._key_value(fresh, tidy=tidy)
-        prior = read_existing(_readable(path, fresh), fresh, _numeric(values))
+        prior = read_existing(path, fresh, _numeric(values))
         if prior.empty:
             write_frame(fresh, path, "csv")
             _log.info("Created %s with %d rows", path, len(fresh))
             return fresh
-        delta = _select_new(fresh, prior, keys, values, date_col)
+        delta = select_new(fresh, prior, keys, values, date_cols=(date_col,))
         if delta.empty:
             _log.info("%s is already up to date", path)
             return delta
@@ -1877,97 +1882,6 @@ class CotClient:
             len(combined),
         )
         return delta
-
-
-# Helper column holding a hash of a wide row's measures (see _select_new).
-_FINGERPRINT = "_measures_hash"
-
-
-def _readable(
-    existing: pd.DataFrame | str | Path, fresh: pd.DataFrame
-) -> pd.DataFrame | str | Path:
-    """
-    Treat an empty stored file as an empty extract.
-
-    Args:
-        existing (pd.DataFrame | str | Path): The prior extract or a CSV path.
-        fresh (pd.DataFrame): The fresh frame.
-
-    Returns:
-        pd.DataFrame | str | Path: ``existing``, or an empty frame like
-        ``fresh`` for a zero-byte file (which pandas cannot read).
-    """
-    if isinstance(existing, (str, Path)):
-        path = Path(existing)
-        if path.exists() and not path.stat().st_size:
-            return fresh.iloc[0:0]
-    return existing
-
-
-def _fingerprint(frame: pd.DataFrame, values: Sequence[str]) -> pd.DataFrame:
-    """
-    Return a defragmented copy of a wide frame with a hash of its measures.
-
-    Args:
-        frame (pd.DataFrame): A wide frame (fresh, or read back from a CSV).
-        values (Sequence[str]): Its measure columns; missing ones count as
-            empty.
-
-    Returns:
-        pd.DataFrame: The copy, with one extra column :data:`_FINGERPRINT`.
-    """
-    out = frame.copy()
-    measures = frame.reindex(columns=list(values)).astype("float64")
-    out[_FINGERPRINT] = pd.util.hash_pandas_object(measures, index=False).to_numpy()
-    return out
-
-
-def _select_new(
-    fresh: pd.DataFrame,
-    prior: pd.DataFrame,
-    keys: list[str],
-    values: list[str],
-    date_col: str,
-    *,
-    include_revisions: bool = True,
-) -> pd.DataFrame:
-    """
-    Pick the new or revised rows of ``fresh``, wide or tidy.
-
-    A wide frame has some 180 measure columns; rather than comparing each
-    one (``wrapkit.incremental.select_new`` adds them to its work frame one
-    at a time, which pandas warns about), a row is compared by one hash of
-    all its measures.
-
-    Args:
-        fresh (pd.DataFrame): The fetched rows.
-        prior (pd.DataFrame): The stored rows.
-        keys (list[str]): Key columns.
-        values (list[str]): Value columns.
-        date_col (str): The date key column.
-        include_revisions (bool): Also select rows whose values changed.
-
-    Returns:
-        pd.DataFrame: The selected rows of ``fresh``.
-    """
-    if date_col == "date":
-        return select_new(
-            fresh,
-            prior,
-            keys,
-            values,
-            include_revisions=include_revisions,
-            date_cols=(date_col,),
-        )
-    new = select_new(
-        _fingerprint(fresh, values),
-        _fingerprint(prior, values),
-        keys,
-        [_FINGERPRINT],
-        include_revisions=include_revisions,
-        date_cols=(date_col,),
-    )
-    return new.drop(columns=_FINGERPRINT)
 
 
 def _last_date(path: Path, column: str) -> pd.Timestamp | None:
