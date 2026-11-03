@@ -1,0 +1,46 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com),
+and this project adheres to [Semantic Versioning](https://semver.org).
+
+## [Unreleased]
+
+### Added
+
+- `CotClient` for the CFTC Public Reporting Environment (Socrata) API: the
+  seven Commitments of Traders tables (`DATASETS`: legacy, disaggregated and
+  TFF, futures only or combined, and the supplemental CIT report), report
+  helpers (`legacy`, `disaggregated`, `tff`, `supplemental`, with
+  `combined=True`), `get_data`, `markets`, `columns`, `metadata`, any SoQL
+  query (`query`), the `to_csv`/`to_excel`/`to_parquet`/`to_json` writers,
+  `new_observations` and `update_csv`.
+- Filters by market code, market-name search, commodity, subgroup, group and
+  inclusive report-date periods (`2024`, `2024-Q2`, `2024-06`, a day);
+  searches resolve to market codes through every name a market has had, so a
+  renamed market keeps its whole history.
+- `markets()`: one row per market code with its latest and former names, the
+  first and last report dates and the number of reports.
+- The wide frame as the CFTC publishes it (lower-case field names, numeric
+  measures, timestamps, trimmed codes), and a tidy long frame (`tidy=True`)
+  with `measure`, `category`, `side`, `crop` and `unit` decoded from the
+  irregular field names (`parse_field`, `Field`, `UNITS`); polars output
+  (`as_polars=True`, `polars` extra).
+- Paging in 50,000-row pages; short messages for Socrata error answers.
+- Optional Socrata app token from `CFTC_APP_TOKEN` or `SODA_APP_TOKEN`, sent
+  in the `X-App-Token` header and masked in logs.
+- Incremental CSV updates (wide or tidy) that re-fetch a look-back window and
+  upsert on report date and market (plus measure, category, side and crop in
+  the tidy shape).
+- On-disk JSON cache (12 h), client-side throttle, retries with back-off.
+- python-fire CLI (`cftc-cot-api`) with one command per report, `markets`,
+  `columns`, `query` and `update-csv`, `--out` to CSV/Excel/Parquet/JSON,
+  `--log-level` and `--log-file`.
+- Shared plumbing from [wrapkit](https://github.com/hmorao95/wrapkit) v0.2.1
+  (logging and redaction, cache, retries and throttle, tidy and polars
+  helpers, incremental upserts, writers, the CLI runner).
+- Network-mocked test suite with fixtures trimmed from live answers, one
+  opt-in live test, Sphinx docs.
+
+[Unreleased]: https://github.com/hmorao95/cftc-cot-api/commits/main

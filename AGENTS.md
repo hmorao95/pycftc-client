@@ -1,0 +1,169 @@
+# Agent guide
+
+Instructions for AI coding agents working in this repository. Human contributors
+may find it useful too.
+
+## What this is
+
+`cftc-cot-api` is a small, typed Python wrapper for the CFTC Commitments of
+Traders (COT) reports, served by the CFTC Public Reporting Environment
+(`publicreporting.cftc.gov`, a Socrata site): weekly open interest of U.S.
+futures markets by trader category, in the legacy, disaggregated, Traders in
+Financial Futures (TFF) and supplemental (commodity index traders) reports,
+futures only or combined with options. The import package is `pycftc`. It
+mirrors the design of [`eia-api`](https://github.com/hmorao95/eia-api): one
+client class (`CotClient`), typed pandas DataFrames with an opt-in tidy shape
+and polars output, automatic paging, CSV/Excel/Parquet/JSON export,
+incremental CSV updates, an on-disk cache and a python-fire CLI.
+
+Layout:
+
+- `src/pycftc/`: the package (`core.py` is the whole implementation;
+  `__init__.py` re-exports; `__main__.py` enables `python -m`).
+- `tests/`: network-mocked pytest suite, plus one test marked `live`;
+  `tests/fixtures/` holds small answers trimmed from the live API (rows for
+  two report weeks, the column metadata of each report family, a market
+  listing).
+- `docs/`: Sphinx site (the Docs workflow builds it; Pages deploys only once
+  the repo is public).
+- `outputs/`: default destination for CLI extracts (contents gitignored).
+
+Shared plumbing comes from [`wrapkit`](https://github.com/hmorao95/wrapkit),
+pinned by git tag in `pyproject.toml`: the package logger, secret redaction,
+the CLI log handlers and the `main()` runner, the `DEFAULT_CACHE_DIR` sentinel
+and the disk cache, retries and the throttle, the User-Agent, period parsing,
+the tidy frame and polars conversion, the incremental helpers
+(`read_existing`, `select_new`, `upsert`), the file writer and the Fire
+helpers. Fix shared bugs there, release a tag, then bump the pin here.
+
+What stays here: the report registry (`DATASETS`: ids, families, combined
+flag), the field-name decoder (`parse_field`: measure, trader category, side,
+crop year), SoQL query building, the market listing collapsed by code
+(`markets`), typing the rows, the tidy mapping (`_to_tidy`), the row-hash
+comparison for wide incremental updates (`_select_new`), the Socrata error
+message and the CLI commands.
+
+## Setup
+
+```bash
+uv sync
+uv run cftc-cot-api --help
+```
+
+No API key is needed. An optional Socrata app token goes in the
+`CFTC_APP_TOKEN` (or `SODA_APP_TOKEN`) environment variable; the test suite
+does not need one.
+
+## Quality gate (must pass before every commit)
+
+CI runs exactly these; run them locally first:
+
+```bash
+uv run ruff check .
+uv run ruff format --check .
+uv run codespell src tests README.md CHANGELOG.md
+uv run deptry src
+uv run interrogate -c pyproject.toml src tests         # docstring coverage >= 95%
+uv run mypy                                             # strict
+uv run ty check
+uv run pytest                                           # also checks pyproject == CITATION
+uv run --group docs sphinx-build -W --keep-going -b html docs docs/_build/html
+```
+
+`uv run pytest` also enforces test coverage >= 95% (`fail_under` in
+`[tool.coverage.report]`). CI runs the checks on Python 3.10 and the docs
+build on 3.12.
+
+`uv run pytest -m live` runs one smoke test against the real API; CI does not.
+
+Do not weaken the gate to make it pass. Fix the code, or if a rule is genuinely
+wrong for a case, add a narrowly-scoped ignore with a comment explaining why.
+
+On Windows with Python 3.10, an editable install breaks on the non-ASCII
+character in the project path; test 3.10 in a separate environment with
+`PYTHONPATH=src`, e.g.
+`UV_PROJECT_ENVIRONMENT=$LOCALAPPDATA/Temp/cftc-cot-api310 PYTHONPATH=src uv run -p 3.10 pytest`.
+
+## The API, as found
+
+- Seven tables, ids confirmed on the CFTC's FAQ page and live: legacy
+  `6dca-aqww` (futures only, from 1986-01-15) and `jun7-fc8e` (combined, from
+  1995-03-21); disaggregated `72hh-3qpy` and `kh3c-gbw2`; TFF `gpe5-46if` and
+  `yw9f-hn96` (all from 2006-06-13); supplemental CIT `4zgm-a668` (combined
+  only, from 2006-01-03). A futures-only table and its combined twin have the
+  same columns.
+- Rows are keyed by report date (`report_date_as_yyyy_mm_dd`, the Tuesday) and
+  `cftc_contract_market_code`: checked unique in all four families with a
+  `$group`/`$having count(*)>1` query. The `id` column is `YYMMDD` + code +
+  `F`/`C`.
+- Markets are renamed but keep their code (`CRUDE OIL, LIGHT SWEET` became
+  `WTI-PHYSICAL` in February 2022), so `search` resolves names to codes
+  through `markets()` before filtering. ICE Brent is not in the COT; the
+  Brent contract there is NYMEX `BRENT LAST DAY` (`06765T`).
+- Every value is text; empty cells are left out of a row. Codes carry padding
+  (`"067 "`, `"CBT "`), trimmed by `_typed`.
+- Field names are irregular: misspellings (`noncomm_postions_spread_all`,
+  `change_in_noncomm_spead_all`, `swap__positions_short_all`), crop years as
+  `_old`/`_other` or `_1`/`_2`, and in the legacy table the bare
+  `noncomm_positions_spread` is the **old** crop (the "all" one is the typo).
+  The column titles in the metadata (`Prod_Merc_Positions_Long_Old`) are
+  regular; a test checks `parse_field` against them for every column.
+- The supplemental table answers some keys in mixed case
+  (`NComm_Postions_Long_All_NoCIT`) although its metadata has them in lower
+  case; `_typed` lower-cases keys. Its `_NoCIT` commercial/non-commercial
+  columns exclude index traders; its total-reportable columns carry `_NoCIT`
+  too but include them (they add up with the index traders).
+- Pages are capped by `$limit` (50,000 here); `_rows` pages with `$offset`
+  under a fixed `$order` until a short page.
+- Errors are JSON: `{"message": ..., "errorCode": ...}` for a bad query (the
+  message quotes the whole compiled query after `; position:`, which is cut)
+  and `{"code": "dataset.missing", "message": "Not found"}` for an unknown id.
+- The CFTC says it does not issue app tokens and the API works without one;
+  a Socrata token from any Socrata account still raises the limits.
+
+Keep live exploration small and polite: a few filtered requests, one at a
+time.
+
+## Conventions
+
+- **Docstrings**: Google style with typed `Args:` / `Returns:` / `Raises:`;
+  `interrogate` and the ruff `D`/`DOC` rules enforce this.
+- **Typing**: `mypy --strict` and `ty` must pass; annotate everything.
+- **Exceptions**: assign the message to a `msg` variable, then `raise` (ruff `EM`).
+- **HTTP**: every request goes through the single `CotClient._request` choke
+  point, which handles caching, retries and Socrata error messages. Tests mock
+  that method (or put a fake session underneath); never hit the network in the
+  default test run.
+- **Secrets**: the app token travels in the `X-App-Token` header. It is never
+  logged, written to a file or part of a cache key; `RedactFilter` masks it as
+  a safety net.
+- **Cache**: `cache_dir` defaults to the `DEFAULT_CACHE_DIR` sentinel, which
+  the constructor resolves to `~/.cache/pycftc`; `cache_dir=None` (or `""`)
+  means no on-disk cache. Never resolve the home directory at import.
+- **Imports**: this package never imports fire directly; wrapkit's CLI helpers
+  import it lazily.
+
+## Tests
+
+- `tests/conftest.py` points `Path.home` at a temporary directory for every
+  test (autouse `fake_home`), so no test touches the real `~/.cache`.
+- Feed the fake Socrata service in `tests/test_pycftc.py` (`FakeSocrata.request`,
+  which applies the market-code and date parts of `$where` and pages the
+  fixtures) by monkeypatching `CotClient._request` (the `client` fixture), or
+  pass a `FakeSession`.
+- New fixtures: trim live answers to a few rows; keep them small.
+- CLI tests drive fire directly: `fire.Fire(core._Cli, command=[...])`.
+- Add tests for every new behavior; keep coverage healthy.
+
+## Git and releases
+
+- Work on a branch (`feature/…`, `fix/…`, `chore/…`), open a PR, and squash-merge
+  once CI is green.
+- **Commit as the repo owner.** Do not skip hooks or bypass signing.
+- **Releasing** (SemVer): move the `[Unreleased]` changelog items under a new
+  version; bump the version in `pyproject.toml`, `CITATION.cff`, the README
+  citation and `uv.lock` (`uv lock`); commit, push, wait for CI; then
+  `git tag -a vX.Y.Z` and `gh release create vX.Y.Z`.
+- Releases are GitHub releases only: the package is not on PyPI (it depends on
+  wrapkit by git tag), so a GitHub release does **not** publish anywhere.
+  `.github/workflows/publish.yml` runs only by hand.
