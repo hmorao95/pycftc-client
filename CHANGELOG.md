@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-03
+
 ### Added
 
 - `CotClient` for the CFTC Public Reporting Environment (Socrata) API: the
@@ -43,4 +45,5 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 - Network-mocked test suite with fixtures trimmed from live answers, one
   opt-in live test, Sphinx docs.
 
-[Unreleased]: https://github.com/hmorao95/cftc-cot-api/commits/main
+[Unreleased]: https://github.com/hmorao95/cftc-cot-api/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/hmorao95/cftc-cot-api/releases/tag/v0.1.0
