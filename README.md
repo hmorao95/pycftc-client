@@ -345,7 +345,7 @@ uv run --group docs sphinx-build -W --keep-going -b html docs docs/_build/html
 
 If you use this wrapper, please cite it (see [CITATION.cff](CITATION.cff)):
 
-> Morão, H. (2026). *cftc-cot-api* (v0.1.0) [Software].
+> Morão, H. (2026). *cftc-cot-api* (v0.1.1) [Software].
 > https://github.com/hmorao95/cftc-cot-api
 
 Please also credit the data source: U.S. Commodity Futures Trading Commission,
