@@ -1,6 +1,6 @@
 [project]
 name = "cftc-cot-api"
-version = "0.1.1"
+version = "0.1.2"
 description = "Python wrapper for the CFTC Commitments of Traders reports: weekly futures positioning by trader category (legacy, disaggregated, TFF, supplemental) as tidy time series."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -13,7 +13,7 @@ dependencies = [
     "openpyxl>=3.1",
     "pyarrow>=15.0",
     # Shared plumbing (logging, cache, retries, frames, CLI helpers), by tag.
-    "wrapkit @ git+https://github.com/hmorao95/wrapkit@v0.2.5",
+    "wrapkit @ git+https://github.com/hmorao95/wrapkit@v0.2.6",
 ]
 
 [project.optional-dependencies]
