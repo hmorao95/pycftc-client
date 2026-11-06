@@ -728,6 +728,25 @@ def test_query_translates_soql(client: CotClient, fake: FakeSocrata) -> None:
     assert fake.calls[-1][1]["$order"] == "id DESC"
 
 
+def test_query_aggregate_without_group_has_no_default_order(
+    client: CotClient, fake: FakeSocrata
+) -> None:
+    """An ungrouped aggregate gets no ``:id`` order, which Socrata refuses."""
+    client.query(
+        "disaggregated",
+        select="count(*) as n",
+        where="cftc_contract_market_code='067651'",
+    )
+    assert "$order" not in fake.calls[-1][1]
+    client.query("disaggregated", select="SUM(open_interest_all) as oi")
+    assert "$order" not in fake.calls[-1][1]
+    # A grouped aggregate is ordered by its group; plain columns by the row id.
+    client.query("disaggregated", select="count(*) as n", group="commodity_name")
+    assert fake.calls[-1][1]["$order"] == "commodity_name"
+    client.query("disaggregated", select="market_and_exchange_names", max_rows=1)
+    assert fake.calls[-1][1]["$order"] == ":id"
+
+
 def test_typed_query_columns() -> None:
     """Typed query columns."""
     frame = core._typed(
@@ -1094,6 +1113,24 @@ def test_cli_update_csv(cli: Any, tmp_path: Path, fake: FakeSocrata) -> None:
     # On later runs the look-back applies, not --start.
     assert fake.wheres()[-1].endswith(
         "report_date_as_yyyy_mm_dd >= '2026-09-29T00:00:00'"
+    )
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_cli_update_csv_start_applies_to_header_only_file(
+    cli: Any, tmp_path: Path, fake: FakeSocrata, *, tidy: bool
+) -> None:
+    """A CSV holding only a header is a first run, so ``--start`` applies."""
+    out = tmp_path / "outputs"
+    out.mkdir()
+    column = "date" if tidy else DATE_COLUMN
+    (out / "wti.csv").write_text(f"{column},{CODE_COLUMN}\n", encoding="utf-8")
+    command = ["update-csv", "wti.csv", "disaggregated", "--markets", "067651"]
+    if tidy:
+        command.append("--tidy")
+    fire.Fire(cli, command=[*command, "--start", "2026-10-27"])
+    assert fake.wheres()[-1].endswith(
+        "report_date_as_yyyy_mm_dd >= '2026-10-27T00:00:00'"
     )
 
 
