@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed
+
+- `cftc-cot-api update-csv` ignored `--start` when the CSV existed but held
+  only a header (no report date yet), so that run fetched the whole history.
+  `--start` now applies until the file holds a report date.
+- `query()` with an aggregate `select` and no `group` (for example
+  `select="count(*) as n"`) always failed with HTTP 400 ("Column ':id' is
+  not in group by"), because a default `$order=:id` was added. Such a query
+  answers a single row, so it now gets no default order and works.
+
 ## [0.1.2] - 2026-11-04
 
 ### Fixed

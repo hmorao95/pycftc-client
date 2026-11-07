@@ -136,6 +136,12 @@ _DATASET_ID = re.compile(r"^[a-z0-9]{4}-[a-z0-9]{4}$")
 # Socrata error messages quote the whole compiled query after "; position:".
 _ERROR_TAIL = re.compile(r";\s*position:.*", re.DOTALL)
 
+# A SoQL aggregate call in a $select, such as "count(*)" or "sum(x)". Without a
+# $group such a query answers one row and refuses an $order on ":id".
+_AGGREGATE = re.compile(
+    r"\b(?:avg|count|max|min|sum|median|stddev_pop|stddev_samp)\s*\(", re.IGNORECASE
+)
+
 # The tidy shape: its dimension columns and the key of a tidy row.
 _TIDY_DIMS = ("market_code", "market", "measure", "category", "side", "crop")
 _TIDY_KEYS = ("date", "market_code", "measure", "category", "side", "crop")
@@ -1635,9 +1641,12 @@ class CotClient:
         ``limit`` (same as ``max_rows``) and ``offset``; any other name is a
         simple equality filter on that column. Results are paged; without an
         ``order`` the rows are ordered by ``group`` (when grouping) or by the
-        row id, so pages never overlap. Columns are lower-cased and typed like
-        :meth:`get_data` (measures numeric, ``*_date`` and the report date as
-        timestamps); aggregates such as ``count(*)`` stay text.
+        row id, so pages never overlap. An aggregate ``select`` without a
+        ``group`` (``count(*)``, ``sum(...)``) answers one row and gets no
+        default order (Socrata refuses the row id there). Columns are
+        lower-cased and typed like :meth:`get_data` (measures numeric,
+        ``*_date`` and the report date as timestamps); aggregates such as
+        ``count(*)`` stay text.
 
         Args:
             dataset (str): A key of :data:`DATASETS` or any Socrata id on the
@@ -1674,7 +1683,12 @@ class CotClient:
             limit = int(params.pop("$limit"))
             max_rows = limit if max_rows is None else min(limit, max_rows)
         offset = int(params.pop("$offset", "0"))
-        params.setdefault("$order", params.get("$group", ":id"))
+        if "$group" in params:
+            params.setdefault("$order", params["$group"])
+        elif not _AGGREGATE.search(params.get("$select", "")):
+            # An ungrouped aggregate answers a single row, so it needs no
+            # order to page, and Socrata refuses ":id" there (HTTP 400).
+            params.setdefault("$order", ":id")
         rows = self._rows(dataset_id, list(params.items()), max_rows, offset)
         _log.info("%s: query returned %d rows", dataset_id, len(rows))
         return _typed(rows)
@@ -2374,7 +2388,10 @@ class _Cli:
             "combined": combined,
             "tidy": tidy,
         }
-        if start and not Path(path).exists():
+        # --start applies until the file holds a report date: a missing or
+        # header-only CSV is still a first run.
+        date_col = "date" if tidy else DATE_COLUMN
+        if start and _last_date(Path(path), date_col) is None:
             kwargs["start"] = as_text(start)
         changed = self._cot.update_csv(
             path, report, lookback_days=lookback_days, **kwargs
