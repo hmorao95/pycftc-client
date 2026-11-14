@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   `select="count(*) as n"`) always failed with HTTP 400 ("Column ':id' is
   not in group by"), because a default `$order=:id` was added. Such a query
   answers a single row, so it now gets no default order and works.
+- On Windows, a clone whose path has non-ASCII characters (such as
+  `C:\Users\João\...`) left `pycftc` unimportable when `uv sync` built the
+  environment on Python 3.10 or 3.11, which read the editable install's `.pth`
+  file in the ANSI code page. The development environment now defaults to
+  Python 3.12 (`.python-version`), which reads it as UTF-8. CI still runs the
+  checks on 3.10. The README gives workarounds for 3.10 and 3.11.
 
 ## [0.1.2] - 2026-11-04
 
