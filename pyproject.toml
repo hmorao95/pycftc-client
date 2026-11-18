@@ -1,6 +1,6 @@
 [project]
 name = "cftc-cot-api"
-version = "0.1.2"
+version = "0.1.3"
 description = "Python wrapper for the CFTC Commitments of Traders reports: weekly futures positioning by trader category (legacy, disaggregated, TFF, supplemental) as tidy time series."
 readme = "README.md"
 requires-python = ">=3.10"
