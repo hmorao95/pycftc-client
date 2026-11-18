@@ -16,28 +16,42 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   `select="count(*) as n"`) always failed with HTTP 400 ("Column ':id' is
   not in group by"), because a default `$order=:id` was added. Such a query
   answers a single row, so it now gets no default order and works.
-- wrapkit is now pinned at v0.2.8 (was v0.2.6), which brings these fixes:
-  - Month bounds written `2024-6`, `06/2024`, `Jun 2024` or `2024.06` now
-    cover the whole month; as an `end` they used to stop at the month's first
-    day.
-  - The SDMX month spelling `2024-M06` now means June 2024. It was read as 1
-    January 2024, so an `end` bound kept only that day.
-  - With `--log-file`, the traceback of a failed command now has the same
-    secrets masked as the log lines. It used to show them: an error that
-    quotes the request URL carried the key.
-  - A failed TLS certificate check now fails at once. It used to be retried
-    four times, about 15 s of waiting, before the same error.
-  - A cache lifetime of 0 now always refetches. An entry written a moment
-    earlier could still be served when its file time was a hair ahead of the
-    clock.
-  - `--out ./data.csv` now writes to the current directory, as a path with a
-    folder should; it used to land in `outputs/data.csv`.
 - On Windows, a clone whose path has non-ASCII characters (such as
   `C:\Users\João\...`) left `pycftc` unimportable when `uv sync` built the
   environment on Python 3.10 or 3.11, which read the editable install's `.pth`
   file in the ANSI code page. The development environment now defaults to
   Python 3.12 (`.python-version`), which reads it as UTF-8. CI still runs the
   checks on 3.10. The README gives workarounds for 3.10 and 3.11.
+
+### Security
+
+- wrapkit is now pinned at
+  [v0.2.9](https://github.com/hmorao95/wrapkit/releases/tag/v0.2.9) (was
+  v0.2.6), which brings these fixes:
+  - Cache entries are written through a temp file created exclusively under a
+    random name, owner-only on POSIX. Another account that can write the
+    cache directory can no longer redirect the write to another file. An
+    entry that is not a regular file is ignored.
+  - The CLI's one-line error message and the records of urllib3's
+    `connection` and `poolmanager` loggers are now masked by the app-token
+    filter too. The token goes in the `X-App-Token` header, which neither
+    quotes, so this is a second layer; the output is unchanged.
+  - Also from v0.2.7 and v0.2.8:
+    - Month bounds written `2024-6`, `06/2024`, `Jun 2024` or `2024.06` now
+      cover the whole month; as an `end` they used to stop at the month's
+      first day.
+    - The SDMX month spelling `2024-M06` now means June 2024. It was read as
+      1 January 2024, so an `end` bound kept only that day.
+    - With `--log-file`, the traceback of a failed command now has the same
+      secrets masked as the log lines. The app token is sent in a header, not
+      the URL, so no traceback is known to have shown it.
+    - A failed TLS certificate check now fails at once. It used to be retried
+      four times, about 15 s of waiting, before the same error.
+    - A cache lifetime of 0 now always refetches. An entry written a moment
+      earlier could still be served when its file time was a hair ahead of
+      the clock.
+    - `--out ./data.csv` now writes to the current directory, as a path with
+      a folder should; it used to land in `outputs/data.csv`.
 
 ## [0.1.2] - 2026-11-04
 
