@@ -469,6 +469,15 @@ def test_get_data_empty(client: CotClient) -> None:
     ]
 
 
+def test_get_data_refuses_empty_markets(client: CotClient, fake: FakeSocrata) -> None:
+    """``markets=[]`` raises instead of fetching the whole table."""
+    with pytest.raises(ValueError, match="markets was given but holds no"):
+        client.legacy([])
+    with pytest.raises(ValueError, match="markets was given"):
+        client.disaggregated(["", " "], search="crude")
+    assert fake.calls == []
+
+
 def test_get_data_rejects_bad_payload(client: CotClient, fake: FakeSocrata) -> None:
     """Get data rejects bad payload."""
     fake.rows["72hh-3qpy"] = {"error": True}

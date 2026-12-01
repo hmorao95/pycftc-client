@@ -1180,9 +1180,16 @@ class CotClient:
             list[str] | None: The codes to filter on, or ``None`` for all.
 
         Raises:
-            ValueError: If the search matches no market (of those given).
+            ValueError: If ``markets`` is given but empty, or the search
+                matches no market (of those given).
         """
         codes = _codes(markets) if markets is not None else None
+        if codes == []:
+            msg = (
+                "markets was given but holds no market code; "
+                "pass None for every market."
+            )
+            raise ValueError(msg)
         if search is None:
             return codes
         found = list(self.markets(spec.key, search=search)["market_code"])
