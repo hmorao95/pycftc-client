@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-01
+
 ### Fixed
 
 - wrapkit is now pinned at
@@ -126,7 +128,8 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 - Network-mocked test suite with fixtures trimmed from live answers, one
   opt-in live test, Sphinx docs.
 
-[Unreleased]: https://github.com/hmorao95/cftc-cot-api/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/hmorao95/cftc-cot-api/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/hmorao95/cftc-cot-api/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/hmorao95/cftc-cot-api/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/hmorao95/cftc-cot-api/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/hmorao95/cftc-cot-api/compare/v0.1.0...v0.1.1
