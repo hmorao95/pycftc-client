@@ -22,6 +22,9 @@ Exports:
     CODE_COLUMN: The market-code column of the wide frames.
     NAME_COLUMN: The market-name column of the wide frames.
     BASE_URL: Root of the Public Reporting Environment.
+    RATE_LIMIT: The portal's request limit, enforced by every client.
+    RateLimitError: Raised when a client is asked to go faster than
+        ``RATE_LIMIT``.
     TOKEN_ENVS: Environment variables read for an optional app token.
     DEFAULT_CACHE_DIR: Default ``cache_dir`` (``~/.cache/pycftc``); pass
         ``cache_dir=None`` instead to turn the on-disk cache off.
@@ -37,12 +40,14 @@ from pycftc.core import (
     DATE_COLUMN,
     DEFAULT_CACHE_DIR,
     NAME_COLUMN,
+    RATE_LIMIT,
     REPORTS,
     TOKEN_ENVS,
     UNITS,
     CotClient,
     Dataset,
     Field,
+    RateLimitError,
     main,
     parse_field,
 )
@@ -54,12 +59,14 @@ __all__ = [
     "DATE_COLUMN",
     "DEFAULT_CACHE_DIR",
     "NAME_COLUMN",
+    "RATE_LIMIT",
     "REPORTS",
     "TOKEN_ENVS",
     "UNITS",
     "CotClient",
     "Dataset",
     "Field",
+    "RateLimitError",
     "main",
     "parse_field",
 ]

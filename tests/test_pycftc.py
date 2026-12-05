@@ -29,11 +29,13 @@ from pycftc import (
     DATASETS,
     DATE_COLUMN,
     NAME_COLUMN,
+    RATE_LIMIT,
     REPORTS,
     TOKEN_ENVS,
     UNITS,
     CotClient,
     Field,
+    RateLimitError,
     core,
     parse_field,
 )
@@ -806,7 +808,7 @@ class FakeSession:
 def _session_client(
     session: FakeSession, tmp_path: Path | None = None, **kwargs: Any
 ) -> CotClient:
-    """Build a client on a fake session, without throttling."""
+    """Build a client on a fake session, throttled at the portal's limit."""
     return CotClient(
         cache_dir=tmp_path,
         requests_per_second=None,
@@ -919,6 +921,77 @@ def test_retries_on_server_errors(monkeypatch: pytest.MonkeyPatch) -> None:
     cot = _session_client(session, max_retries=2)
     assert cot._request("resource/x.json") == [1]
     assert len(session.calls) == 2
+
+
+# --------------------------------------------------------------------------- #
+# Request limit
+# --------------------------------------------------------------------------- #
+def test_rate_limit_is_the_crawl_delay() -> None:
+    """The limit is robots.txt's one second, and the default rate is the limit."""
+    assert RATE_LIMIT.interval == pytest.approx(1.0)
+    assert "Crawl-delay: 1" in RATE_LIMIT.source
+    assert CotClient(cache_dir=None)._throttle.interval == pytest.approx(1.0)
+
+
+def test_rate_cannot_exceed_or_disable_the_limit() -> None:
+    """A faster rate raises; None and 0 mean the limit; slower is allowed."""
+    with pytest.raises(RateLimitError, match="Crawl-delay"):
+        CotClient(cache_dir=None, requests_per_second=2.0)
+    assert CotClient(
+        cache_dir=None, requests_per_second=None
+    )._throttle.interval == pytest.approx(1.0)
+    assert CotClient(
+        cache_dir=None, requests_per_second=0
+    )._throttle.interval == pytest.approx(1.0)
+    assert CotClient(
+        cache_dir=None, requests_per_second=0.5
+    )._throttle.interval == pytest.approx(2.0)
+
+
+def test_every_page_and_retry_waits(
+    monkeypatch: pytest.MonkeyPatch, throttle_sleeps: list[float]
+) -> None:
+    """Pages and retries each wait on one throttle shared by all clients."""
+    monkeypatch.setattr(core, "_PAGE_SIZE", 2)
+    monkeypatch.setattr("wrapkit.http._jitter", lambda: 1.0)
+    session = FakeSession(
+        FakeResponse(200, [{"a": "1"}, {"a": "2"}]),
+        FakeResponse(503, {"message": "busy"}),
+        FakeResponse(200, [{"a": "3"}]),
+    )
+    waits: list[None] = []
+    cot = _session_client(session)
+    real_wait = cot._throttle.wait
+
+    def counted() -> None:
+        """Count the wait, then wait."""
+        waits.append(None)
+        real_wait()
+
+    monkeypatch.setattr(cot._throttle, "wait", counted)
+    assert len(cot._rows("x-y", [("$order", ":id")])) == 3
+    assert len(session.calls) == 3
+    assert len(waits) == 3
+    # The first request goes at once; the others wait for the limit (the
+    # clock barely moves, so close to a full second each), besides the
+    # one-second back-off after the 503.
+    assert len([s for s in throttle_sleeps if s > 0.9]) >= 3
+    # A second client shares the budget: its first request waits too.
+    other = _session_client(FakeSession(FakeResponse(200, [])))
+    throttle_sleeps.clear()
+    other._request("resource/x.json")
+    assert throttle_sleeps
+    assert throttle_sleeps[0] > 0.9
+
+
+def test_cache_hits_do_not_wait(tmp_path: Path, throttle_sleeps: list[float]) -> None:
+    """A cached answer is served without waiting on the throttle."""
+    session = FakeSession(FakeResponse(200, [1]))
+    cot = _session_client(session, tmp_path)
+    cot._request("resource/x.json")
+    cot._request("resource/x.json")
+    assert len(session.calls) == 1
+    assert throttle_sleeps == []
 
 
 # --------------------------------------------------------------------------- #

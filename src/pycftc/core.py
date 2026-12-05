@@ -69,7 +69,14 @@ from wrapkit.cache import DEFAULT_CACHE_DIR, DiskCache, resolve_cache_dir
 from wrapkit.cli import as_text, resolve_out, run, set_parse_fns
 from wrapkit.frames import as_polars as _to_polars
 from wrapkit.frames import period_end, period_start, tidy_frame
-from wrapkit.http import RetryPolicy, Throttle, get_with_retries, user_agent
+from wrapkit.http import (
+    RateLimit,
+    RateLimitError,
+    RetryPolicy,
+    Throttle,
+    get_with_retries,
+    user_agent,
+)
 from wrapkit.incremental import read_existing, select_new, upsert
 from wrapkit.io import write_frame
 from wrapkit.log import RedactFilter, configure_logging, loggable, package_logger
@@ -91,12 +98,14 @@ __all__ = [
     "DATE_COLUMN",
     "DEFAULT_CACHE_DIR",
     "NAME_COLUMN",
+    "RATE_LIMIT",
     "REPORTS",
     "TOKEN_ENVS",
     "UNITS",
     "CotClient",
     "Dataset",
     "Field",
+    "RateLimitError",
     "main",
     "parse_field",
 ]
@@ -109,6 +118,19 @@ _DIST = "cftc-cot-api"
 
 #: Root of the CFTC Public Reporting Environment.
 BASE_URL = "https://publicreporting.cftc.gov"
+
+#: The portal's request limit: its robots.txt asks for one second between
+#: requests (``Crawl-delay: 1``). Socrata publishes no number; requests without
+#: an app token are throttled per IP. Every network request waits on it.
+RATE_LIMIT = RateLimit(
+    requests_per_second=1.0,
+    source=(
+        "https://publicreporting.cftc.gov/robots.txt Crawl-delay: 1 (read 2026-12-05)"
+    ),
+)
+
+# Throttle key: every client in this process shares one budget for the host.
+_HOST = "publicreporting.cftc.gov"
 
 #: Environment variables read, in order, for an optional Socrata app token.
 TOKEN_ENVS = ("CFTC_APP_TOKEN", "SODA_APP_TOKEN")
@@ -795,8 +817,11 @@ class CotClient:
             reports come out on Fridays; 12 hours keeps a Friday-morning answer
             from hiding the afternoon's release for long.
         timeout (float): Per-request timeout in seconds.
-        requests_per_second (float | None): Client-side throttle for network
-            requests (cache hits are never throttled); ``None`` disables it.
+        requests_per_second (float | None): Rate of network requests (cache
+            hits never wait). ``None`` (the default) or ``0`` means the
+            portal's limit, :data:`RATE_LIMIT` (one per second); a slower rate
+            is allowed, a faster one raises ``RateLimitError``. The throttle
+            cannot be turned off.
         max_retries (int): Retries after a 429/5xx answer or a dropped
             connection, with exponential back-off.
         session (requests.Session | None): Optional pre-configured session.
@@ -808,7 +833,7 @@ class CotClient:
         cache_dir: CacheDir = DEFAULT_CACHE_DIR,
         cache_ttl_hours: float = 12.0,
         timeout: float = 60.0,
-        requests_per_second: float | None = 2.0,
+        requests_per_second: float | None = None,
         max_retries: int = 4,
         session: requests.Session | None = None,
     ) -> None:
@@ -823,7 +848,9 @@ class CotClient:
                 disable disk caching.
             cache_ttl_hours (float): Freshness window for cached answers.
             timeout (float): Per-request timeout in seconds.
-            requests_per_second (float | None): Network-request throttle.
+            requests_per_second (float | None): Network-request rate;
+                ``None`` for :data:`RATE_LIMIT`. A faster rate makes the
+                throttle raise ``RateLimitError``.
             max_retries (int): Retries for 429/5xx answers and transport errors.
             session (requests.Session | None): Optional pre-built HTTP session.
         """
@@ -845,7 +872,9 @@ class CotClient:
             session = requests.Session()
             session.headers["User-Agent"] = _USER_AGENT
         self.session = session
-        self._throttle = Throttle(requests_per_second, _log)
+        self._throttle = Throttle(
+            requests_per_second, _log, limit=RATE_LIMIT, key=_HOST
+        )
         # Per-process memos of table metadata and market listings.
         self._meta: dict[str, dict[str, Any]] = {}
         self._markets: dict[str, pd.DataFrame] = {}
