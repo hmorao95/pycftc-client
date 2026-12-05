@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Changed
+
+- The portal's request limit is now enforced: `RATE_LIMIT`, one request per
+  second, from the `Crawl-delay: 1` in its robots.txt. The default rate drops
+  from two requests per second to one. `requests_per_second` may only be
+  slower: a faster rate raises `RateLimitError`, and `None` (or `0`), which
+  used to turn the throttle off, now means the limit's rate. All clients in a
+  process share one budget. See "Request limits" in the README.
+- wrapkit is now pinned at
+  [v0.3.0](https://github.com/hmorao95/wrapkit/releases/tag/v0.3.0) (was
+  v0.2.10): `RateLimit` and the shared throttle above, and a server's
+  `Retry-After` is now waited out in full (up to 120 s) instead of being cut
+  to 30 s.
+
 ## [0.1.4] - 2026-12-01
 
 ### Fixed

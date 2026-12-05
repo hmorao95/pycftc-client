@@ -257,13 +257,33 @@ CotClient(cache_dir=None)  # no on-disk cache
 The default directory is resolved when the client is built. The CLI always
 caches in the default directory.
 
-## Requests and limits
+## Request limits
 
-Requests go out one at a time, at most two per second by default
-(`requests_per_second`), 50,000 rows per page. A 429, 500, 502, 503 or 504
-answer or a dropped connection is retried with exponential back-off
-(`max_retries`). The reports come out on Fridays at 3:30 pm Eastern with
-positions as of the Tuesday before (holidays shift the schedule).
+The portal's [robots.txt](https://publicreporting.cftc.gov/robots.txt) sets
+`Crawl-delay: 1`: one request per second (read 5 December 2026). Socrata
+publishes no number; requests without an app token are throttled per IP
+([app tokens](https://dev.socrata.com/docs/app-tokens.html)). The limit is
+`pycftc.RATE_LIMIT`.
+
+The client enforces it: requests go out one at a time, at least one second
+apart, 50,000 rows per page. Every request waits, including each page and each
+retry; cache hits do not. All clients in one process share that budget.
+Separate processes are not coordinated, and neither are the per-IP limits.
+
+To go slower, pass a lower rate:
+
+```python
+CotClient(requests_per_second=0.5)  # one request every 2 s
+```
+
+A faster rate raises `RateLimitError` (`from pycftc import RateLimitError`);
+`None` or `0` means the limit's rate, so the throttle cannot be turned off.
+
+A 429, 500, 502, 503 or 504 answer or a dropped connection is retried with
+exponential back-off (`max_retries`); a numeric `Retry-After` is waited out in
+full (up to 120 s; a longer one is not retried). The reports come out on
+Fridays at 3:30 pm Eastern with positions as of the Tuesday before (holidays
+shift the schedule).
 
 ## Command line
 
