@@ -14,7 +14,8 @@ futures only or combined with options. The import package is `pycftc`. It
 mirrors the design of [`eia-api`](https://github.com/hmorao95/eia-api): one
 client class (`CotClient`), typed pandas DataFrames with an opt-in tidy shape
 and polars output, automatic paging, CSV/Excel/Parquet/JSON export,
-incremental CSV updates, an on-disk cache and a python-fire CLI.
+incremental CSV updates and a python-fire CLI. It keeps no cache of the
+portal's answers on disk: every call goes to the API.
 
 Layout:
 
@@ -30,8 +31,8 @@ Layout:
 
 Shared plumbing comes from [`wrapkit`](https://github.com/hmorao95/wrapkit),
 pinned by git tag in `pyproject.toml`: the package logger, secret redaction,
-the CLI log handlers and the `main()` runner, the `DEFAULT_CACHE_DIR` sentinel
-and the disk cache, retries and the throttle, the User-Agent, period parsing,
+the CLI log handlers and the `main()` runner, retries and the throttle, the
+User-Agent, period parsing,
 the tidy frame and polars conversion, the incremental helpers
 (`read_existing`, `select_new`, `upsert`), the file writer and the Fire
 helpers. Fix shared bugs there, release a tag, then bump the pin here.
@@ -137,22 +138,24 @@ time.
 - **Typing**: `mypy --strict` and `ty` must pass; annotate everything.
 - **Exceptions**: assign the message to a `msg` variable, then `raise` (ruff `EM`).
 - **HTTP**: every request goes through the single `CotClient._request` choke
-  point, which handles caching, retries and Socrata error messages. Tests mock
+  point, which handles the throttle, retries and Socrata error messages. Tests mock
   that method (or put a fake session underneath); never hit the network in the
   default test run.
 - **Secrets**: the app token travels in the `X-App-Token` header. It is never
-  logged, written to a file or part of a cache key; `RedactFilter` masks it as
+  logged or written to a file; `RedactFilter` masks it as
   a safety net.
-- **Cache**: `cache_dir` defaults to the `DEFAULT_CACHE_DIR` sentinel, which
-  the constructor resolves to `~/.cache/pycftc`; `cache_dir=None` (or `""`)
-  means no on-disk cache. Never resolve the home directory at import.
+- **No disk cache**: the client does not store the portal's answers on disk
+  (the owner removed the cache on 2026-12-05). Do not add one back. The
+  in-memory, per-client memos of table metadata (`_meta`) and market listings
+  (`_markets`) stay: they save repeat requests within one client.
 - **Imports**: this package never imports fire directly; wrapkit's CLI helpers
   import it lazily.
 
 ## Tests
 
-- `tests/conftest.py` points `Path.home` at a temporary directory for every
-  test (autouse `fake_home`), so no test touches the real `~/.cache`.
+- `tests/conftest.py` records wrapkit's throttle sleeps instead of sleeping
+  and gives each test a fresh shared throttle budget (autouse
+  `throttle_sleeps`).
 - Feed the fake Socrata service in `tests/test_pycftc.py` (`FakeSocrata.request`,
   which applies the market-code and date parts of `$where` and pages the
   fixtures) by monkeypatching `CotClient._request` (the `client` fixture), or

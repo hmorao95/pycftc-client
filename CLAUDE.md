@@ -10,8 +10,8 @@ Key reminders for this repo:
 - Run the full quality gate before committing (see AGENTS.md).
 - Branch, open a PR, squash-merge when CI is green.
 - Commit as the repository owner.
-- An app token, if set, is a secret: never log it, write it to a file, or put
-  it in a cache filename.
+- An app token, if set, is a secret: never log it or write it to a file.
+- No on-disk cache of API answers; do not add one.
 - Be polite to the CFTC API: small, filtered, sequential requests; the test
   suite never touches the network.
 - Releases bump the version in `pyproject.toml`, `CITATION.cff`, the README

@@ -26,8 +26,6 @@ Exports:
     RateLimitError: Raised when a client is asked to go faster than
         ``RATE_LIMIT``.
     TOKEN_ENVS: Environment variables read for an optional app token.
-    DEFAULT_CACHE_DIR: Default ``cache_dir`` (``~/.cache/pycftc``); pass
-        ``cache_dir=None`` instead to turn the on-disk cache off.
     main: Entry point for the ``python-fire`` command-line interface.
 """
 
@@ -38,7 +36,6 @@ from pycftc.core import (
     CODE_COLUMN,
     DATASETS,
     DATE_COLUMN,
-    DEFAULT_CACHE_DIR,
     NAME_COLUMN,
     RATE_LIMIT,
     REPORTS,
@@ -57,7 +54,6 @@ __all__ = [
     "CODE_COLUMN",
     "DATASETS",
     "DATE_COLUMN",
-    "DEFAULT_CACHE_DIR",
     "NAME_COLUMN",
     "RATE_LIMIT",
     "REPORTS",

@@ -29,8 +29,7 @@ This module hides that behind a small, typed client. :class:`CotClient`:
     (:func:`parse_field`),
   * runs any SoQL query (:meth:`~CotClient.query`), writes CSV/Excel/Parquet/
     JSON and keeps a CSV current with incremental upserts
-    (:meth:`~CotClient.update_csv`),
-  * caches raw JSON answers on disk so repeat calls are cheap.
+    (:meth:`~CotClient.update_csv`).
 
 The module also defines a small :class:`_Cli` facade that `python-fire
 <https://github.com/google/python-fire>`_ turns into a command-line interface.
@@ -58,14 +57,13 @@ import os  # Reads the optional app token from the environment.
 import re  # Parses field names and recognises Socrata dataset ids.
 from collections.abc import Iterable  # Tells one filter value from several.
 from dataclasses import dataclass  # Builds the immutable value types.
-from pathlib import Path  # Cross-platform paths for the cache and outputs.
+from pathlib import Path  # Cross-platform paths for the outputs.
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, overload
 
 import pandas as pd  # The tabular data type returned throughout.
 import requests  # HTTP client for the Socrata API.
 
-# Shared plumbing of the wrappers (logging, cache, retries, frames, CLI).
-from wrapkit.cache import DEFAULT_CACHE_DIR, DiskCache, resolve_cache_dir
+# Shared plumbing of the wrappers (logging, retries, frames, CLI).
 from wrapkit.cli import as_text, resolve_out, run, set_parse_fns
 from wrapkit.frames import as_polars as _to_polars
 from wrapkit.frames import period_end, period_start, tidy_frame
@@ -87,7 +85,6 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     import polars as pl
-    from wrapkit.cache import CacheDir
     from wrapkit.io import FrameFormat
 
 # Only the public surface is exported; helpers and the CLI facade stay private.
@@ -96,7 +93,6 @@ __all__ = [
     "CODE_COLUMN",
     "DATASETS",
     "DATE_COLUMN",
-    "DEFAULT_CACHE_DIR",
     "NAME_COLUMN",
     "RATE_LIMIT",
     "REPORTS",
@@ -110,7 +106,7 @@ __all__ = [
     "parse_field",
 ]
 
-# Package name, also the cache directory under ``~/.cache``.
+# Package name, also the logger name.
 _PACKAGE = "pycftc"
 
 # Distribution name, for the polars install hint.
@@ -801,24 +797,17 @@ class CotClient:
 
     One instance lists the reports and their markets, describes a report's
     columns and pulls rows into typed DataFrames, paging for you. Network
-    access, retries, the optional app token and on-disk response caching are
-    handled internally.
+    access, retries, the throttle and the optional app token are handled
+    internally. Every call goes to the API; answers are not stored on disk.
 
     Args:
         app_token (str | None): Socrata app token. Not needed; it only raises
             the anonymous rate limit. Defaults to the ``CFTC_APP_TOKEN`` (or
             ``SODA_APP_TOKEN``) environment variable. It is sent as a header,
-            never logged and never part of a cache file name.
-        cache_dir (str | Path | None): Directory for cached JSON answers.
-            Defaults to :data:`DEFAULT_CACHE_DIR`, i.e. ``~/.cache/pycftc``
-            (resolved when the client is built). ``None`` (or ``""``) disables
-            on-disk caching.
-        cache_ttl_hours (float): How long a cached answer stays fresh. The
-            reports come out on Fridays; 12 hours keeps a Friday-morning answer
-            from hiding the afternoon's release for long.
+            never logged and never written to a file.
         timeout (float): Per-request timeout in seconds.
-        requests_per_second (float | None): Rate of network requests (cache
-            hits never wait). ``None`` (the default) or ``0`` means the
+        requests_per_second (float | None): Rate of network requests.
+            ``None`` (the default) or ``0`` means the
             portal's limit, :data:`RATE_LIMIT` (one per second); a slower rate
             is allowed, a faster one raises ``RateLimitError``. The throttle
             cannot be turned off.
@@ -830,8 +819,6 @@ class CotClient:
     def __init__(
         self,
         app_token: str | None = None,
-        cache_dir: CacheDir = DEFAULT_CACHE_DIR,
-        cache_ttl_hours: float = 12.0,
         timeout: float = 60.0,
         requests_per_second: float | None = None,
         max_retries: int = 4,
@@ -843,10 +830,6 @@ class CotClient:
         Args:
             app_token (str | None): Socrata app token; the ``CFTC_APP_TOKEN``
                 or ``SODA_APP_TOKEN`` environment variable when ``None``.
-            cache_dir (str | Path | None): Where to cache answers; omit it (or
-                pass :data:`DEFAULT_CACHE_DIR`) for the default, ``None`` to
-                disable disk caching.
-            cache_ttl_hours (float): Freshness window for cached answers.
             timeout (float): Per-request timeout in seconds.
             requests_per_second (float | None): Network-request rate;
                 ``None`` for :data:`RATE_LIMIT`. A faster rate makes the
@@ -864,8 +847,6 @@ class CotClient:
             # log line ever quote it, it is masked.
             _REDACT.register(self._app_token)
             _REDACT.install(_PACKAGE)
-        self.cache_dir = resolve_cache_dir(cache_dir, _PACKAGE)
-        self._cache = DiskCache(self.cache_dir, cache_ttl_hours * 3600.0, logger=_log)
         self.timeout = timeout
         self._policy = RetryPolicy(max_retries=max_retries)
         if session is None:
@@ -884,21 +865,21 @@ class CotClient:
         Describe the client without revealing the app token.
 
         Returns:
-            str: ``CotClient(cache_dir=..., app_token=set|unset)``.
+            str: ``CotClient(app_token=set|unset)``.
         """
         token = "set" if self._app_token else "unset"
-        return f"CotClient(cache_dir={self.cache_dir!r}, app_token={token})"
+        return f"CotClient(app_token={token})"
 
     # ------------------------------------------------------------------ #
-    # HTTP + cache
+    # HTTP
     # ------------------------------------------------------------------ #
     def _request(self, path: str, params: Sequence[tuple[str, str]] = ()) -> Any:  # ruff: ignore[any-type] - decoded JSON of any shape
         """
         Perform one GET below :data:`BASE_URL` and return the decoded JSON.
 
-        Serves a fresh cached answer when one exists; otherwise calls the
-        portal (retrying 429/5xx answers and dropped connections), turns an
-        HTTP error into a short message and caches the answer.
+        Calls the portal (waiting on the throttle, retrying 429/5xx answers
+        and dropped connections) and turns an HTTP error into a short
+        message.
 
         Args:
             path (str): Path below the base URL, e.g. ``"resource/72hh-3qpy.json"``.
@@ -911,9 +892,6 @@ class CotClient:
             RuntimeError: If the portal answers with an HTTP error.
         """
         url = f"{BASE_URL}/{path}"
-        hit, payload = self._cache.get(url, params)
-        if hit:
-            return payload
         _log.debug("GET %s %s", path, loggable(params, ()))
         headers = {"X-App-Token": self._app_token} if self._app_token else {}
         resp = get_with_retries(
@@ -930,9 +908,7 @@ class CotClient:
         if resp.status_code >= 400:  # ruff: ignore[magic-value-comparison] - HTTP error statuses
             msg = f"CFTC API error (HTTP {resp.status_code}) for {path}: {_error_text(resp)}"
             raise RuntimeError(msg)
-        payload = resp.json()
-        self._cache.put(url, params, payload)
-        return payload
+        return resp.json()
 
     def _rows(
         self,
