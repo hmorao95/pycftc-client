@@ -1,11 +1,11 @@
 [project]
 name = "cftc-cot-api"
-version = "0.1.4"
+version = "0.2.0"
 description = "Python wrapper for the CFTC Commitments of Traders reports: weekly futures positioning by trader category (legacy, disaggregated, TFF, supplemental) as tidy time series."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 license = { text = "MIT" }
-authors = [{ name = "Hugo Morão", email = "hfmorao@gmail.com" }]
+authors = [{ name = "Hugo Morão", email = "132693995+hmorao95@users.noreply.github.com" }]
 keywords = ["cftc", "commitments of traders", "cot", "futures", "positioning", "managed money", "commodities", "energy", "agriculture", "socrata", "api"]
 dependencies = [
     "pandas>=2.2",
@@ -99,7 +99,7 @@ ignore-overloaded-functions = true
 # ruff
 # --------------------------------------------------------------------------- #
 [tool.ruff]
-target-version = "py310"
+target-version = "py312"
 src = ["src", "tests"]
 line-length = 88
 indent-width = 4
