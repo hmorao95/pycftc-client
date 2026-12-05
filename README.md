@@ -377,17 +377,25 @@ If you use this wrapper, please cite it (see [CITATION.cff](CITATION.cff)):
 > Morão, H. (2026). *cftc-cot-api* (v0.1.4) [Software].
 > https://github.com/hmorao95/cftc-cot-api
 
-Please also credit the data source: U.S. Commodity Futures Trading Commission,
-Commitments of Traders reports, via the CFTC Public Reporting Environment
-(publicreporting.cftc.gov).
+Credit the data as set out in [Data and terms](#data-and-terms).
 
-## Data source & license
+## Data and terms
+
+The MIT License covers this code only, not the data.
 
 Data: U.S. Commodity Futures Trading Commission (CFTC),
 [Commitments of Traders](https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm)
 reports, served by the
-[Public Reporting Environment](https://publicreporting.cftc.gov/). The
-reports are public information published by a U.S. federal agency.
+[Public Reporting Environment](https://publicreporting.cftc.gov/). The CFTC
+[web policy](https://www.cftc.gov/WebPolicy/index.htm) (read 5 December 2026)
+says government information on its website is in the public domain and may be
+freely distributed and copied, and asks that the CFTC be acknowledged in any
+later use. Credit:
 
-This wrapper code is released under the MIT License. It is an independent
-project and is not affiliated with or endorsed by the CFTC.
+> Source: U.S. Commodity Futures Trading Commission, Commitments of Traders
+> reports, Public Reporting Environment (publicreporting.cftc.gov).
+
+The CFTC seal may not be used outside the CFTC. The test fixtures are short
+extracts of CFTC answers; see [tests/fixtures/NOTICE.md](tests/fixtures/NOTICE.md).
+
+This project is not affiliated with or endorsed by the CFTC.

@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- README: "Data source & license" becomes "Data and terms". It says the MIT
+  License covers the code only, quotes the CFTC web policy (public domain,
+  acknowledgement requested, no use of the CFTC seal) and gives the credit
+  line. `tests/fixtures/NOTICE.md` states the source and terms of the test
+  fixtures and how they were trimmed.
 - The portal's request limit is now enforced: `RATE_LIMIT`, one request per
   second, from the `Crawl-delay: 1` in its robots.txt. The default rate drops
   from two requests per second to one. `requests_per_second` may only be
