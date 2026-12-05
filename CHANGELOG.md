@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking:** the on-disk response cache is gone. `CotClient` no longer
+  takes `cache_dir` or `cache_ttl_hours` and no longer has a `cache_dir`
+  attribute (its repr shows only whether an app token is set), and
+  `DEFAULT_CACHE_DIR` is no longer exported from `pycftc` or `pycftc.core`.
+  Every call now goes to the API; nothing is stored under `~/.cache/pycftc`,
+  which can be deleted by hand. Repeat calls therefore make more requests;
+  each one still waits on the strict wrapkit `Throttle` (`RATE_LIMIT`, one
+  request per second, shared by all clients in a process). Table metadata and
+  market listings are still memoised in memory for the life of a client.
+
 ### Changed
 
 - README: "Data source & license" becomes "Data and terms". It says the MIT

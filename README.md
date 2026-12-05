@@ -35,8 +35,8 @@ wrapper handles its habits for you:
   columns of each report with what each one measures.
 - Runs any SoQL query, returns polars on request, exports to
   CSV/Excel/Parquet/JSON and keeps a CSV current with incremental upserts.
-- Caches raw JSON answers on disk (12 h), throttles requests and retries
-  throttled or failed calls.
+- Throttles requests to the portal's limit and retries throttled or failed
+  calls. Answers are not stored on disk: every call goes to the API.
 
 No API key is needed. An optional Socrata app token raises the rate limits.
 
@@ -236,26 +236,8 @@ registered on a Socrata account should work, since Socrata tokens are not
 tied to one portal. Put it in the `CFTC_APP_TOKEN` (or
 `SODA_APP_TOKEN`) environment variable, or pass `CotClient(app_token=...)`.
 It is sent in the `X-App-Token` header, never in the URL, never logged and
-never part of a cache file name; the package logger and the HTTP loggers mask
-it should it ever appear.
-
-## Cache
-
-Raw JSON answers are cached on disk and reused for `cache_ttl_hours` (12 by
-default, so a cached Friday-morning answer does not hide the afternoon's
-release for long). `cache_dir` chooses where:
-
-```python
-from pycftc import DEFAULT_CACHE_DIR, CotClient
-
-CotClient()  # default: ~/.cache/pycftc
-CotClient(cache_dir=DEFAULT_CACHE_DIR)  # the same, spelled out
-CotClient(cache_dir="my_cache")  # a directory of your choice
-CotClient(cache_dir=None)  # no on-disk cache
-```
-
-The default directory is resolved when the client is built. The CLI always
-caches in the default directory.
+never written to a file; the package logger and the HTTP loggers mask it
+should it ever appear.
 
 ## Request limits
 
@@ -267,7 +249,7 @@ publishes no number; requests without an app token are throttled per IP
 
 The client enforces it: requests go out one at a time, at least one second
 apart, 50,000 rows per page. Every request waits, including each page and each
-retry; cache hits do not. All clients in one process share that budget.
+retry. All clients in one process share that budget.
 Separate processes are not coordinated, and neither are the per-IP limits.
 
 To go slower, pass a lower rate:
@@ -315,7 +297,7 @@ prints a one-line `Error: ...` and exits with code 1.
 ## Logging
 
 The library logs to the `pycftc` logger and stays silent until you attach a
-handler. Requests, cache hits, throttle sleeps and each page go out at
+handler. Requests, throttle sleeps and each page go out at
 `DEBUG`; retries after a 429/5xx answer at `WARNING`; one summary line per
 fetch, search, export or incremental update at `INFO`.
 

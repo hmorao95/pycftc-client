@@ -151,11 +151,11 @@ def fake() -> FakeSocrata:
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch, fake: FakeSocrata) -> CotClient:
-    """A cache-free client answered by the fake service."""
+    """A client answered by the fake service."""
     monkeypatch.setattr(
         CotClient, "_request", lambda self, path, params=(): fake.request(path, params)
     )
-    return CotClient(cache_dir=None, requests_per_second=None)
+    return CotClient(requests_per_second=None)
 
 
 # --------------------------------------------------------------------------- #
@@ -769,7 +769,7 @@ def test_typed_query_columns() -> None:
 
 
 # --------------------------------------------------------------------------- #
-# HTTP layer, cache, token
+# HTTP layer, token
 # --------------------------------------------------------------------------- #
 class FakeResponse:
     """A minimal stand-in for :class:`requests.Response`."""
@@ -805,39 +805,35 @@ class FakeSession:
         return self.responses.pop(0)
 
 
-def _session_client(
-    session: FakeSession, tmp_path: Path | None = None, **kwargs: Any
-) -> CotClient:
+def _session_client(session: FakeSession, **kwargs: Any) -> CotClient:
     """Build a client on a fake session, throttled at the portal's limit."""
     return CotClient(
-        cache_dir=tmp_path,
         requests_per_second=None,
         session=cast("requests.Session", session),
         **kwargs,
     )
 
 
-def test_request_caches_answers(tmp_path: Path) -> None:
-    """Request caches answers."""
-    session = FakeSession(FakeResponse(200, [{"a": "1"}]))
-    cot = _session_client(session, tmp_path)
+def test_request_always_calls_the_api() -> None:
+    """Every request goes to the API; repeating one calls it again."""
+    session = FakeSession(
+        FakeResponse(200, [{"a": "1"}]), FakeResponse(200, [{"a": "2"}])
+    )
+    cot = _session_client(session)
     params = [("$limit", "5")]
     assert cot._request("resource/72hh-3qpy.json", params) == [{"a": "1"}]
     call = session.calls[0]
     assert call["url"] == "https://publicreporting.cftc.gov/resource/72hh-3qpy.json"
     assert call["params"] == params
     assert call["headers"] == {}
-    # A second client reads the cache; the session is never called again.
-    again = _session_client(session, tmp_path)
-    assert again._request("resource/72hh-3qpy.json", params) == [{"a": "1"}]
-    assert len(session.calls) == 1
-    assert len(list(tmp_path.iterdir())) == 1
+    # The same request again is answered by the API, not from storage.
+    assert cot._request("resource/72hh-3qpy.json", params) == [{"a": "2"}]
+    assert len(session.calls) == 2
 
 
-def test_default_session_and_cache_dir(fake_home: Path) -> None:
-    """Default session and cache dir."""
+def test_default_session() -> None:
+    """Default session."""
     cot = CotClient()
-    assert cot.cache_dir == fake_home / ".cache" / "pycftc"
     assert "cftc-cot-api" in str(cot.session.headers["User-Agent"])
     assert repr(cot).endswith("app_token=unset)")
 
@@ -846,14 +842,13 @@ def test_default_session_and_cache_dir(fake_home: Path) -> None:
 def test_app_token_header_and_redaction(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
-    tmp_path: Path,
     env: str,
 ) -> None:
-    """The token goes in the header, never in a log line or cache file name."""
+    """The token goes in the header, never in a log line."""
     token = "secret-token-123456"  # ruff: ignore[hardcoded-password-string] - a fake token
     monkeypatch.setenv(env, token)
     session = FakeSession(FakeResponse(200, []))
-    cot = _session_client(session, tmp_path)
+    cot = _session_client(session)
     assert token not in repr(cot)
     assert repr(cot).endswith("app_token=set)")
     with caplog.at_level(logging.DEBUG, logger="pycftc"):
@@ -862,7 +857,6 @@ def test_app_token_header_and_redaction(
     assert session.calls[0]["headers"] == {"X-App-Token": token}
     assert token not in caplog.text
     assert "leak ***" in caplog.text
-    assert all(token not in p.name for p in tmp_path.iterdir())
     # An explicit empty token overrides the environment.
     plain = _session_client(FakeSession(), app_token="")
     assert plain._app_token is None
@@ -930,22 +924,16 @@ def test_rate_limit_is_the_crawl_delay() -> None:
     """The limit is robots.txt's one second, and the default rate is the limit."""
     assert RATE_LIMIT.interval == pytest.approx(1.0)
     assert "Crawl-delay: 1" in RATE_LIMIT.source
-    assert CotClient(cache_dir=None)._throttle.interval == pytest.approx(1.0)
+    assert CotClient()._throttle.interval == pytest.approx(1.0)
 
 
 def test_rate_cannot_exceed_or_disable_the_limit() -> None:
     """A faster rate raises; None and 0 mean the limit; slower is allowed."""
     with pytest.raises(RateLimitError, match="Crawl-delay"):
-        CotClient(cache_dir=None, requests_per_second=2.0)
-    assert CotClient(
-        cache_dir=None, requests_per_second=None
-    )._throttle.interval == pytest.approx(1.0)
-    assert CotClient(
-        cache_dir=None, requests_per_second=0
-    )._throttle.interval == pytest.approx(1.0)
-    assert CotClient(
-        cache_dir=None, requests_per_second=0.5
-    )._throttle.interval == pytest.approx(2.0)
+        CotClient(requests_per_second=2.0)
+    assert CotClient(requests_per_second=None)._throttle.interval == pytest.approx(1.0)
+    assert CotClient(requests_per_second=0)._throttle.interval == pytest.approx(1.0)
+    assert CotClient(requests_per_second=0.5)._throttle.interval == pytest.approx(2.0)
 
 
 def test_every_page_and_retry_waits(
@@ -982,16 +970,6 @@ def test_every_page_and_retry_waits(
     other._request("resource/x.json")
     assert throttle_sleeps
     assert throttle_sleeps[0] > 0.9
-
-
-def test_cache_hits_do_not_wait(tmp_path: Path, throttle_sleeps: list[float]) -> None:
-    """A cached answer is served without waiting on the throttle."""
-    session = FakeSession(FakeResponse(200, [1]))
-    cot = _session_client(session, tmp_path)
-    cot._request("resource/x.json")
-    cot._request("resource/x.json")
-    assert len(session.calls) == 1
-    assert throttle_sleeps == []
 
 
 # --------------------------------------------------------------------------- #
@@ -1284,9 +1262,9 @@ def test_version_matches_citation() -> None:
 # Live smoke test (opt in with -m live)
 # --------------------------------------------------------------------------- #
 @pytest.mark.live
-def test_live_wti_and_corn(tmp_path: Path) -> None:
+def test_live_wti_and_corn() -> None:
     """Live WTI and corn positioning across the 2022 WTI rename."""
-    cot = CotClient(cache_dir=tmp_path)
+    cot = CotClient()
     wti = cot.disaggregated(search="WTI-PHYSICAL", start="2022-01", end="2022-03")
     assert set(wti[CODE_COLUMN]) == {"067651"}
     assert wti[NAME_COLUMN].nunique() == 2  # renamed in February 2022
