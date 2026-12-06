@@ -687,7 +687,7 @@ def test_polars_missing_gives_hint(
         return real_import(name, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", no_polars)
-    with pytest.raises(ImportError, match=r"cftc-cot-api\[polars\]"):
+    with pytest.raises(ImportError, match=r"pycftc-client\[polars\]"):
         client.tff(as_polars=True)
 
 
@@ -834,7 +834,7 @@ def test_request_always_calls_the_api() -> None:
 def test_default_session() -> None:
     """Default session."""
     cot = CotClient()
-    assert "cftc-cot-api" in str(cot.session.headers["User-Agent"])
+    assert "pycftc-client" in str(cot.session.headers["User-Agent"])
     assert repr(cot).endswith("app_token=unset)")
 
 
@@ -1205,7 +1205,7 @@ def test_main_turns_errors_into_exit_code(
     cli: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Main turns errors into exit code."""
-    monkeypatch.setattr(sys, "argv", ["cftc-cot-api", "get-data", "nope"])
+    monkeypatch.setattr(sys, "argv", ["pycftc-client", "get-data", "nope"])
     with pytest.raises(SystemExit) as excinfo:
         core.main()
     assert excinfo.value.code == 1
