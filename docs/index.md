@@ -1,4 +1,4 @@
-# cftc-cot-api
+# pycftc-client
 
 A small, typed Python wrapper for the CFTC Commitments of Traders reports:
 weekly futures positioning by trader category (legacy, disaggregated, Traders

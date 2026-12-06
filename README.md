@@ -1,12 +1,13 @@
-# cftc-cot-api
+# pycftc-client
 
-[![CI](https://github.com/hmorao95/cftc-cot-api/actions/workflows/ci.yml/badge.svg)](https://github.com/hmorao95/cftc-cot-api/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/pycftc-client.svg)](https://pypi.org/project/pycftc-client/)
+[![CI](https://github.com/hmorao95/pycftc-client/actions/workflows/ci.yml/badge.svg)](https://github.com/hmorao95/pycftc-client/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![Checked with mypy](https://img.shields.io/badge/mypy-checked-2a6db2.svg)](https://mypy-lang.org/)
-[![Keep a Changelog](https://img.shields.io/badge/changelog-Keep%20a%20Changelog-orange.svg)](CHANGELOG.md)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Keep a Changelog](https://img.shields.io/badge/changelog-Keep%20a%20Changelog-orange.svg)](https://keepachangelog.com)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://opensource.org/licenses/MIT)
 
 A small, typed Python wrapper for the
 [Commitments of Traders](https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm)
@@ -42,28 +43,31 @@ No API key is needed. An optional Socrata app token raises the rate limits.
 
 ## Quickstart
 
-You need [git](https://git-scm.com/downloads) and
-[uv](https://docs.astral.sh/uv/) installed.
+You need [uv](https://docs.astral.sh/uv/) installed.
 
 ```bash
-git clone https://github.com/hmorao95/cftc-cot-api.git
-cd cftc-cot-api
-uv sync
-
-# Energy and grain markets, with their codes
-uv run cftc-cot-api markets --search "wti-physical;brent last day;nat gas nyme;corn - chicago"
-
-# Managed-money and producer positions in WTI since 2020, tidy, saved to outputs/
-uv run cftc-cot-api disaggregated --markets 067651 --start 2020 --tidy --out wti.csv
+uv add pycftc-client      # in a uv project
+pip install pycftc-client  # or with pip
 ```
 
-A bare output filename is written into the repo's `outputs/` folder (its
-contents are gitignored). Pass a path with a directory to write elsewhere.
+For polars output (`as_polars=True`), install the extra:
+`uv add "pycftc-client[polars]"` or `pip install "pycftc-client[polars]"`.
 
-The package is not on PyPI. It depends on
-[wrapkit](https://github.com/hmorao95/wrapkit), which is installed from GitHub
-by tag, so install it from a clone (as above) or from GitHub. The import name
-is `pycftc`.
+Then, from a uv project (with pip, drop the `uv run` prefix):
+
+```bash
+# Energy and grain markets, with their codes
+uv run pycftc-client markets --search "wti-physical;brent last day;nat gas nyme;corn - chicago"
+
+# Managed-money and producer positions in WTI since 2020, tidy, saved to outputs/
+uv run pycftc-client disaggregated --markets 067651 --start 2020 --tidy --out wti.csv
+```
+
+A bare output filename is written into an `outputs/` folder under the current
+directory (created if needed). Pass a path with a directory to write elsewhere.
+
+It depends on [wrapkit](https://pypi.org/project/wrapkit/), which is
+installed with it. The import name is `pycftc`.
 
 ## Usage from Python
 
@@ -207,7 +211,7 @@ so a market's series stays together across renames.
 
 ### Polars
 
-With the extra installed (`cftc-cot-api[polars]`), `as_polars=True` on the
+With the extra installed (`pycftc-client[polars]`), `as_polars=True` on the
 report methods returns a `polars.DataFrame`, with or without `tidy`.
 
 ### Incremental updates
@@ -269,23 +273,23 @@ shift the schedule).
 
 ## Command line
 
-Every method of the CLI is a subcommand; run `uv run cftc-cot-api --help`.
+Every method of the CLI is a subcommand; run `uv run pycftc-client --help`.
 
 ```bash
-uv run cftc-cot-api datasets
-uv run cftc-cot-api markets --search crude
-uv run cftc-cot-api markets legacy --group agriculture --out ag_markets.csv
-uv run cftc-cot-api columns disaggregated
+uv run pycftc-client datasets
+uv run pycftc-client markets --search crude
+uv run pycftc-client markets legacy --group agriculture --out ag_markets.csv
+uv run pycftc-client columns disaggregated
 
-uv run cftc-cot-api disaggregated --markets "067651,06765T,023651" --start 2024
-uv run cftc-cot-api disaggregated --search "wheat-srw" --start 2015 --tidy --out wheat.parquet
-uv run cftc-cot-api legacy --markets 002602 --start 2024 --combined --out corn.xlsx
-uv run cftc-cot-api tff --markets 13874A --start 2024-Q1
-uv run cftc-cot-api supplemental --commodity "corn;wheat" --tidy
-uv run cftc-cot-api get-data disaggregated_combined --group "natural resources" --start 2026-10
+uv run pycftc-client disaggregated --markets "067651,06765T,023651" --start 2024
+uv run pycftc-client disaggregated --search "wheat-srw" --start 2015 --tidy --out wheat.parquet
+uv run pycftc-client legacy --markets 002602 --start 2024 --combined --out corn.xlsx
+uv run pycftc-client tff --markets 13874A --start 2024-Q1
+uv run pycftc-client supplemental --commodity "corn;wheat" --tidy
+uv run pycftc-client get-data disaggregated_combined --group "natural resources" --start 2026-10
 
-uv run cftc-cot-api query disaggregated --select "commodity_name, count(*) as n" --group commodity_name
-uv run cftc-cot-api update-csv energy.csv disaggregated --markets "067651,023651" --start 2010 --tidy
+uv run pycftc-client query disaggregated --select "commodity_name, count(*) as n" --group commodity_name
+uv run pycftc-client update-csv energy.csv disaggregated --markets "067651,023651" --start 2010 --tidy
 ```
 
 Market codes are separated by `,` or `;`, other multi-value arguments by `;`
@@ -312,10 +316,10 @@ On the command line, two flags work with any command (before or after it):
 
 ```bash
 # Colored log lines on stderr; stdout keeps only the command's output
-uv run cftc-cot-api disaggregated --markets 067651 --start 2024 --log-level info
+uv run pycftc-client disaggregated --markets 067651 --start 2024 --log-level info
 
 # Also append a full DEBUG log with timestamps (bare names go to outputs/)
-uv run cftc-cot-api update-csv energy.csv disaggregated --markets 067651 --log-file cot.log
+uv run pycftc-client update-csv energy.csv disaggregated --markets 067651 --log-file cot.log
 ```
 
 `--log-level` takes `debug`, `info`, `warning` (the default, which keeps the
@@ -348,10 +352,10 @@ it if needed). Python 3.12 is the minimum supported version.
 
 ## Citation
 
-If you use this wrapper, please cite it (see [CITATION.cff](CITATION.cff)):
+If you use this wrapper, please cite it (see `CITATION.cff`):
 
-> Morão, H. (2026). *cftc-cot-api* (v0.2.0) [Software].
-> https://github.com/hmorao95/cftc-cot-api
+> Morão, H. (2026). *pycftc-client* (v0.2.0) [Software].
+> https://github.com/hmorao95/pycftc-client
 
 Credit the data as set out in [Data and terms](#data-and-terms).
 
@@ -372,6 +376,6 @@ later use. Credit:
 > reports, Public Reporting Environment (publicreporting.cftc.gov).
 
 The CFTC seal may not be used outside the CFTC. The test fixtures are short
-extracts of CFTC answers; see [tests/fixtures/NOTICE.md](tests/fixtures/NOTICE.md).
+extracts of CFTC answers; see `tests/fixtures/NOTICE.md` in the source repository.
 
 This project is not affiliated with or endorsed by the CFTC.

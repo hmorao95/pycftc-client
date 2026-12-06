@@ -45,9 +45,9 @@ Example:
     >>> cot.legacy(search="corn - chicago", start="2024", combined=True)
 
 Command line:
-    cftc-cot-api markets --search wheat
-    cftc-cot-api disaggregated --markets 067651 --start 2024 --tidy --out wti.csv
-    cftc-cot-api update-csv grains.csv disaggregated --group agriculture --tidy
+    pycftc-client markets --search wheat
+    pycftc-client disaggregated --markets 067651 --start 2024 --tidy --out wti.csv
+    pycftc-client update-csv grains.csv disaggregated --group agriculture --tidy
 """
 
 from __future__ import annotations
@@ -110,7 +110,7 @@ __all__ = [
 _PACKAGE = "pycftc"
 
 # Distribution name, for the polars install hint.
-_DIST = "cftc-cot-api"
+_DIST = "pycftc-client"
 
 #: Root of the CFTC Public Reporting Environment.
 BASE_URL = "https://publicreporting.cftc.gov"
@@ -142,7 +142,7 @@ NAME_COLUMN = "market_and_exchange_names"
 
 # Browser-like User-Agent naming this project.
 _USER_AGENT = user_agent(
-    "cftc-cot-api", "0.1", "https://github.com/hmorao95/cftc-cot-api"
+    "pycftc-client", "0.1", "https://github.com/hmorao95/pycftc-client"
 )
 
 # Rows per page; Socrata's documented maximum for a single SODA 2 request.
@@ -2426,7 +2426,7 @@ def main() -> None:
     """
     run(
         _Cli,
-        name="cftc-cot-api",
+        name="pycftc-client",
         logger=_log,
         expected=(ValueError, RuntimeError, requests.RequestException),
         bool_flags=_BOOL_FLAGS,

@@ -5,7 +5,7 @@ may find it useful too.
 
 ## What this is
 
-`cftc-cot-api` is a small, typed Python wrapper for the CFTC Commitments of
+`pycftc-client` is a small, typed Python wrapper for the CFTC Commitments of
 Traders (COT) reports, served by the CFTC Public Reporting Environment
 (`publicreporting.cftc.gov`, a Socrata site): weekly open interest of U.S.
 futures markets by trader category, in the legacy, disaggregated, Traders in
@@ -47,7 +47,7 @@ message and the CLI commands.
 
 ```bash
 uv sync
-uv run cftc-cot-api --help
+uv run pycftc-client --help
 ```
 
 No API key is needed. An optional Socrata app token goes in the
@@ -157,6 +157,14 @@ time.
 - CLI tests drive fire directly: `fire.Fire(core._Cli, command=[...])`.
 - Add tests for every new behavior; keep coverage healthy.
 
+## Citation and data terms
+
+Keep `CITATION.cff` and the README citation in step with each release (the
+author e-mail is the GitHub no-reply address), and keep the README "Data and
+terms" section true: the MIT License covers the code only, the CFTC's web policy
+and credit line are stated, and nothing that the CFTC's terms forbid
+redistributing is committed or shipped in the package.
+
 ## Git and releases
 
 - Work on a branch (`feature/…`, `fix/…`, `chore/…`), open a PR, and squash-merge
@@ -166,6 +174,9 @@ time.
   version; bump the version in `pyproject.toml`, `CITATION.cff`, the README
   citation and `uv.lock` (`uv lock`); commit, push, wait for CI; then
   `git tag -a vX.Y.Z` and `gh release create vX.Y.Z`.
-- Releases are GitHub releases only: the package is not on PyPI (it depends on
-  wrapkit by git tag), so a GitHub release does **not** publish anywhere.
-  `.github/workflows/publish.yml` runs only by hand.
+- Publishing: a published GitHub release runs
+  `.github/workflows/publish.yml` (`uv build` + `uv publish` via PyPI Trusted
+  Publishing, no token), after checking that the tag, `pyproject.toml` and
+  `CITATION.cff` versions agree. It can also be run by hand. The PyPI
+  distribution is `pycftc-client`; wrapkit comes from PyPI. A Trusted Publisher and the
+  `pypi` environment must exist before the first release.

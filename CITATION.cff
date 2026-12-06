@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it using these metadata."
-title: "cftc-cot-api"
+title: "pycftc-client"
 abstract: >-
   A small Python wrapper for the CFTC Commitments of Traders reports (legacy, disaggregated, Traders in Financial Futures and supplemental commodity index traders, futures only or combined with options) served by the CFTC Public Reporting Environment API. It fetches weekly positions, changes, shares of open interest, trader counts and concentration ratios by market and trader category into typed wide or tidy pandas or polars DataFrames, with market lookup across renames, incremental CSV updates and a command-line interface.
 type: software
@@ -11,8 +11,8 @@ authors:
 version: "0.2.0"
 date-released: "2026-12-01"
 license: MIT
-repository-code: "https://github.com/hmorao95/cftc-cot-api"
-url: "https://github.com/hmorao95/cftc-cot-api"
+repository-code: "https://github.com/hmorao95/pycftc-client"
+url: "https://github.com/hmorao95/pycftc-client"
 keywords:
   - cftc
   - commitments of traders
