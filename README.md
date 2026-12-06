@@ -5,8 +5,8 @@
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![Checked with mypy](https://img.shields.io/badge/mypy-checked-2a6db2.svg)](https://mypy-lang.org/)
-[![Keep a Changelog](https://img.shields.io/badge/changelog-Keep%20a%20Changelog-orange.svg)](CHANGELOG.md)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Keep a Changelog](https://img.shields.io/badge/changelog-Keep%20a%20Changelog-orange.svg)](https://keepachangelog.com)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://opensource.org/licenses/MIT)
 
 A small, typed Python wrapper for the
 [Commitments of Traders](https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm)
@@ -42,14 +42,19 @@ No API key is needed. An optional Socrata app token raises the rate limits.
 
 ## Quickstart
 
-You need [git](https://git-scm.com/downloads) and
-[uv](https://docs.astral.sh/uv/) installed.
+You need [uv](https://docs.astral.sh/uv/) installed.
 
 ```bash
-git clone https://github.com/hmorao95/cftc-cot-api.git
-cd cftc-cot-api
-uv sync
+uv add cftc-cot-api      # in a uv project
+pip install cftc-cot-api  # or with pip
+```
 
+For polars output (`as_polars=True`), install the extra:
+`uv add "cftc-cot-api[polars]"` or `pip install "cftc-cot-api[polars]"`.
+
+Then, from a uv project (with pip, drop the `uv run` prefix):
+
+```bash
 # Energy and grain markets, with their codes
 uv run cftc-cot-api markets --search "wti-physical;brent last day;nat gas nyme;corn - chicago"
 
@@ -57,13 +62,11 @@ uv run cftc-cot-api markets --search "wti-physical;brent last day;nat gas nyme;c
 uv run cftc-cot-api disaggregated --markets 067651 --start 2020 --tidy --out wti.csv
 ```
 
-A bare output filename is written into the repo's `outputs/` folder (its
-contents are gitignored). Pass a path with a directory to write elsewhere.
+A bare output filename is written into an `outputs/` folder under the current
+directory (created if needed). Pass a path with a directory to write elsewhere.
 
-The package is not on PyPI. It depends on
-[wrapkit](https://github.com/hmorao95/wrapkit), which is installed from GitHub
-by tag, so install it from a clone (as above) or from GitHub. The import name
-is `pycftc`.
+It depends on [wrapkit](https://pypi.org/project/wrapkit/), which is
+installed with it. The import name is `pycftc`.
 
 ## Usage from Python
 
@@ -348,7 +351,7 @@ it if needed). Python 3.12 is the minimum supported version.
 
 ## Citation
 
-If you use this wrapper, please cite it (see [CITATION.cff](CITATION.cff)):
+If you use this wrapper, please cite it (see `CITATION.cff`):
 
 > Morão, H. (2026). *cftc-cot-api* (v0.2.0) [Software].
 > https://github.com/hmorao95/cftc-cot-api
@@ -372,6 +375,6 @@ later use. Credit:
 > reports, Public Reporting Environment (publicreporting.cftc.gov).
 
 The CFTC seal may not be used outside the CFTC. The test fixtures are short
-extracts of CFTC answers; see [tests/fixtures/NOTICE.md](tests/fixtures/NOTICE.md).
+extracts of CFTC answers; see `tests/fixtures/NOTICE.md` in the source repository.
 
 This project is not affiliated with or endorsed by the CFTC.

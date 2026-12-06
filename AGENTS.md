@@ -166,6 +166,9 @@ time.
   version; bump the version in `pyproject.toml`, `CITATION.cff`, the README
   citation and `uv.lock` (`uv lock`); commit, push, wait for CI; then
   `git tag -a vX.Y.Z` and `gh release create vX.Y.Z`.
-- Releases are GitHub releases only: the package is not on PyPI (it depends on
-  wrapkit by git tag), so a GitHub release does **not** publish anywhere.
-  `.github/workflows/publish.yml` runs only by hand.
+- Publishing: a published GitHub release runs
+  `.github/workflows/publish.yml` (`uv build` + `uv publish` via PyPI Trusted
+  Publishing, no token), after checking that the tag, `pyproject.toml` and
+  `CITATION.cff` versions agree. It can also be run by hand. The PyPI
+  distribution is `cftc-cot-api`; wrapkit comes from PyPI. A Trusted Publisher and the
+  `pypi` environment must exist before the first release.
