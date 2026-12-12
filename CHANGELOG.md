@@ -46,6 +46,17 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   v0.2.10): `RateLimit` and the shared throttle above, and a server's
   `Retry-After` is now waited out in full (up to 120 s) instead of being cut
   to 30 s.
+- Maintenance: pre-commit hooks are pinned to commit SHAs and also check
+  `pyproject.toml`, `uv.lock` and the GitHub workflows; `.editorconfig`, a
+  pull-request template and "Writing for human readers" and "Code review"
+  sections in `AGENTS.md` are added. No change to the package.
+
+### Security
+
+- GitHub Actions are pinned to commit SHAs, checkouts no longer keep the
+  token, workflows get a read-only token by default (the Pages deploy job
+  alone can write), and Dependabot waits seven days before proposing a
+  new release.
 
 ## [0.1.4] - 2026-12-01
 
