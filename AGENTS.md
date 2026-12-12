@@ -19,9 +19,24 @@ portal's answers on disk: every call goes to the API.
 
 Layout:
 
-- `src/pycftc/`: the package (`core.py` is the whole implementation;
-  `__init__.py` re-exports; `__main__.py` enables `python -m`).
-- `tests/`: network-mocked pytest suite, plus one test marked `live`;
+- `src/pycftc/`: the package.
+  - `__init__.py` re-exports the public names and defines `__version__`.
+  - `client.py`: the `CotClient` client, the limit and the token; the only
+    module that makes HTTP requests.
+  - `exceptions.py`: wrapkit's `RateLimitError`, re-exported.
+  - `reports.py`: `Dataset`, `DATASETS`, `REPORTS` and the shared columns.
+  - `fields.py`: `Field`, `UNITS` and `parse_field`.
+  - `query.py`: SoQL filters, date bounds and `$where`.
+  - `frames.py`: typed frames and the tidy shape.
+  - `incremental.py`: the last stored date and compared columns of
+    `update_csv`.
+  - `cli.py`: the Fire CLI, `main()` and `cli()`, the console-script entry
+    point (`pycftc-client = "pycftc.cli:cli"`).
+  - `__main__.py` enables `python -m pycftc`.
+  `client` may import the helper modules, never `cli`.
+- `tests/`: network-mocked pytest suite, one `test_<module>.py` per module,
+  shared fakes in `tests/fakes.py` and fixtures in `tests/conftest.py`, plus
+  one test marked `live` (in `test_live.py`);
   `tests/fixtures/` holds small answers trimmed from the live API (rows for
   two report weeks, the column metadata of each report family, a market
   listing).
@@ -158,12 +173,13 @@ time.
 - `tests/conftest.py` records wrapkit's throttle sleeps instead of sleeping
   and gives each test a fresh shared throttle budget (autouse
   `throttle_sleeps`).
-- Feed the fake Socrata service in `tests/test_pycftc.py` (`FakeSocrata.request`,
+- Feed the fake Socrata service in `tests/fakes.py` (`FakeSocrata.request`,
   which applies the market-code and date parts of `$where` and pages the
   fixtures) by monkeypatching `CotClient._request` (the `client` fixture), or
   pass a `FakeSession`.
 - New fixtures: trim live answers to a few rows; keep them small.
-- CLI tests drive fire directly: `fire.Fire(core._Cli, command=[...])`.
+- CLI tests drive fire directly: `fire.Fire(cli._Cli, command=[...])`; they
+  patch `pycftc.cli.CotClient`.
 - Add tests for every new behavior; keep coverage healthy.
 
 ## Citation and data terms
@@ -209,12 +225,12 @@ redistributing is committed or shipped in the package.
   once CI is green.
 - **Commit as the repo owner.** Do not skip hooks or bypass signing.
 - **Releasing** (SemVer): move the `[Unreleased]` changelog items under a new
-  version; bump the version in `pyproject.toml`, `CITATION.cff`, the README
-  citation and `uv.lock` (`uv lock`); commit, push, wait for CI; then
+  version; bump the version in `pyproject.toml`, `src/pycftc/__init__.py`,
+  `CITATION.cff`, the README citation and `uv.lock` (`uv lock`); commit, push, wait for CI; then
   `git tag -a vX.Y.Z` and `gh release create vX.Y.Z`.
 - Publishing: a published GitHub release runs
   `.github/workflows/publish.yml` (`uv build` + `uv publish` via PyPI Trusted
-  Publishing, no token), after checking that the tag, `pyproject.toml` and
-  `CITATION.cff` versions agree. It can also be run by hand. The PyPI
+  Publishing, no token), after checking that the tag, `pyproject.toml`,
+  `CITATION.cff` and `__version__` agree. It can also be run by hand. The PyPI
   distribution is `pycftc-client`; wrapkit comes from PyPI. A Trusted Publisher and the
   `pypi` environment must exist before the first release.

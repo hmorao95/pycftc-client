@@ -1,394 +1,46 @@
-"""Unit tests for :mod:`pycftc`.
+"""
+Tests for :mod:`pycftc.client`, never on the network.
 
-The tests never touch the network: a small in-memory Socrata service answers
-the client with metadata, rows and market listings trimmed from live answers of
-the CFTC Public Reporting Environment (``tests/fixtures``). It is fed to the
-client by monkeypatching :meth:`CotClient._request` (the single HTTP choke
-point), or a fake ``requests.Session`` is put underneath it.
+The fake service is fed to the client by monkeypatching
+:meth:`CotClient._request` (the single HTTP choke point), or a fake
+``requests.Session`` is put underneath it.
 """
 
 from __future__ import annotations
 
 import builtins
-import copy
 import json
 import logging
-import re
-import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
-import fire
 import pandas as pd
 import polars as pl
 import pytest
-import requests
 
 from pycftc import (
     CODE_COLUMN,
-    DATASETS,
     DATE_COLUMN,
-    NAME_COLUMN,
     RATE_LIMIT,
-    REPORTS,
     TOKEN_ENVS,
-    UNITS,
     CotClient,
-    Field,
     RateLimitError,
-    core,
-    parse_field,
+    frames,
+    incremental,
+)
+from pycftc import client as client_module
+from tests.fakes import (
+    _META_BY_FAMILY,
+    FakeResponse,
+    FakeSession,
+    FakeSocrata,
+    _session_client,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
-FIXTURES = Path(__file__).parent / "fixtures"
+    pass
 
 
-def _load(name: str) -> Any:
-    """Read one fixture."""
-    return json.loads((FIXTURES / name).read_text("utf-8"))
-
-
-# Metadata per report family; the combined tables have the same columns.
-_META_BY_FAMILY = {f: _load(f"meta_{f}.json") for f in REPORTS}
-
-# Rows per Socrata id, trimmed from live answers (report weeks 2026-10-20/27).
-_ROW_FILES = {
-    "6dca-aqww": "rows_legacy_fut.json",  # corn 002602, WTI 067651
-    "jun7-fc8e": "rows_legacy_comb.json",  # corn
-    "72hh-3qpy": "rows_disagg_fut.json",  # natural gas 023651, WTI 067651
-    "kh3c-gbw2": "rows_disagg_comb.json",  # corn
-    "gpe5-46if": "rows_tff_fut.json",  # E-mini S&P 500 13874A
-    "4zgm-a668": "rows_cit.json",  # wheat 001602, corn 002602 (mixed-case keys)
-}
-
-
-# --------------------------------------------------------------------------- #
-# A fake Socrata service
-# --------------------------------------------------------------------------- #
-_CODES = re.compile(r"cftc_contract_market_code IN \(([^)]*)\)")
-_FROM = re.compile(r"report_date_as_yyyy_mm_dd >= '([^']+)'")
-_UNTIL = re.compile(r"report_date_as_yyyy_mm_dd < '([^']+)'")
-
-
-def _matches(row: dict[str, Any], where: str) -> bool:
-    """Apply the market-code and date parts of a ``$where`` clause to a row."""
-    date = row["report_date_as_yyyy_mm_dd"][:19]
-    if (m := _CODES.search(where)) and row[
-        "cftc_contract_market_code"
-    ] not in re.findall(r"'([^']*)'", m[1]):
-        return False
-    if (m := _FROM.search(where)) and date < m[1]:
-        return False
-    return not ((m := _UNTIL.search(where)) and date >= m[1])
-
-
-class FakeSocrata:
-    """An in-memory stand-in for the Public Reporting Environment."""
-
-    def __init__(self) -> None:
-        """Set up the fake."""
-        self.rows: dict[str, Any] = {k: _load(v) for k, v in _ROW_FILES.items()}
-        self.rows["yw9f-hn96"] = []
-        self.markets: list[dict[str, Any]] = _load("markets_disaggregated.json")
-        self.calls: list[tuple[str, dict[str, str]]] = []
-
-    def wheres(self) -> list[str]:
-        """The ``$where`` clauses of the data requests so far."""
-        return [p["$where"] for path, p in self.calls if "$where" in p]
-
-    def data_calls(self) -> list[dict[str, str]]:
-        """The parameters of the row (not grouped) requests so far."""
-        return [
-            p
-            for path, p in self.calls
-            if path.startswith("resource/") and "$group" not in p
-        ]
-
-    def request(self, path: str, params: Any = ()) -> Any:
-        """Answer one request like the portal would."""
-        query = dict(params)
-        self.calls.append((path, query))
-        if path.startswith("api/views/"):
-            dataset_id = path.removeprefix("api/views/").removesuffix(".json")
-            return _META_BY_FAMILY[DATASETS[core._resolve(dataset_id).key].report]
-        dataset_id = path.removeprefix("resource/").removesuffix(".json")
-        rows = self.markets if "$group" in query else self.rows[dataset_id]
-        if not isinstance(rows, list):
-            return rows
-        if "$where" in query and "$group" not in query:
-            rows = [r for r in rows if _matches(r, query["$where"])]
-        offset, limit = int(query["$offset"]), int(query["$limit"])
-        return copy.deepcopy(rows[offset : offset + limit])
-
-
-@pytest.fixture(autouse=True)
-def _close_cli_log_handlers() -> Iterator[None]:
-    """Remove the handlers a CLI run attached, so no log file stays open."""
-    yield
-    logger = logging.getLogger("pycftc")
-    for handler in list(logger.handlers):
-        if getattr(handler, core._CLI_HANDLER_FLAG, False):
-            logger.removeHandler(handler)
-            handler.close()
-    logger.setLevel(logging.NOTSET)
-
-
-@pytest.fixture(autouse=True)
-def _no_token(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep a token in the developer's environment out of the tests."""
-    for name in TOKEN_ENVS:
-        monkeypatch.delenv(name, raising=False)
-
-
-@pytest.fixture
-def fake() -> FakeSocrata:
-    """The fake Socrata service behind the ``client`` fixture."""
-    return FakeSocrata()
-
-
-@pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch, fake: FakeSocrata) -> CotClient:
-    """A client answered by the fake service."""
-    monkeypatch.setattr(
-        CotClient, "_request", lambda self, path, params=(): fake.request(path, params)
-    )
-    return CotClient(requests_per_second=None)
-
-
-# --------------------------------------------------------------------------- #
-# Registry and resolution
-# --------------------------------------------------------------------------- #
-def test_datasets_list_the_seven_tables() -> None:
-    """Datasets list the seven tables."""
-    table = CotClient.datasets()
-    assert list(table["key"]) == list(DATASETS)
-    assert set(table["dataset_id"]) == {
-        "6dca-aqww",
-        "jun7-fc8e",
-        "72hh-3qpy",
-        "kh3c-gbw2",
-        "gpe5-46if",
-        "yw9f-hn96",
-        "4zgm-a668",
-    }
-    assert set(table["report"]) == set(REPORTS)
-    assert table.set_index("key").loc["supplemental", "combined"]
-
-
-@pytest.mark.parametrize(
-    ("report", "combined", "key"),
-    [
-        ("legacy", False, "legacy"),
-        ("Legacy", True, "legacy_combined"),
-        (" DISAGGREGATED ", True, "disaggregated_combined"),
-        ("tff_combined", False, "tff_combined"),
-        ("supplemental", True, "supplemental"),
-        ("72HH-3QPY", False, "disaggregated"),
-        ("kh3c-gbw2", True, "disaggregated_combined"),
-    ],
-)
-def test_resolve(report: str, *, combined: bool, key: str) -> None:
-    """Resolve family names, keys and ids."""
-    assert core._resolve(report, combined=combined).key == key
-
-
-def test_resolve_rejects_unknown() -> None:
-    """Resolve rejects unknown names."""
-    with pytest.raises(ValueError, match="Unknown report 'cot'"):
-        core._resolve("cot")
-    with pytest.raises(ValueError, match="Unknown report"):
-        core._resolve("abcd-1234")
-    assert core._dataset_id("tff") == "gpe5-46if"
-    assert core._dataset_id("ABCD-1234") == "abcd-1234"
-    with pytest.raises(ValueError, match="Unknown dataset 'x'"):
-        core._dataset_id("x")
-
-
-# --------------------------------------------------------------------------- #
-# Field names
-# --------------------------------------------------------------------------- #
-@pytest.mark.parametrize(
-    ("name", "expected"),
-    [
-        ("open_interest_all", ("positions", "all", "all", "all")),
-        ("open_interest_other", ("positions", "all", "all", "other")),
-        ("traders_tot_old", ("traders", "all", "all", "old")),
-        ("traders_tot_rept_long_all", ("traders", "total_reportable", "long", "all")),
-        ("m_money_positions_long_all", ("positions", "managed_money", "long", "all")),
-        ("m_money_positions_spread", ("positions", "managed_money", "spread", "all")),
-        (
-            "prod_merc_positions_short_1",
-            ("positions", "producer_merchant", "short", "old"),
-        ),
-        (
-            "prod_merc_positions_short_2",
-            ("positions", "producer_merchant", "short", "other"),
-        ),
-        ("swap__positions_short_all", ("positions", "swap_dealer", "short", "all")),
-        ("change_in_noncomm_spead_all", ("change", "noncommercial", "spread", "all")),
-        # The legacy trap: the bare name is the old crop, the typo the "all".
-        (
-            "noncomm_postions_spread_all",
-            ("positions", "noncommercial", "spread", "all"),
-        ),
-        ("noncomm_positions_spread", ("positions", "noncommercial", "spread", "old")),
-        (
-            "noncomm_positions_spread_1",
-            ("positions", "noncommercial", "spread", "other"),
-        ),
-        ("pct_of_oi_lev_money_short", ("pct_of_oi", "leveraged_funds", "short", "all")),
-        (
-            "conc_net_le_8_tdr_short_other",
-            ("concentration_net", "top_8", "short", "other"),
-        ),
-        ("conc_gross_le_4_tdr_long_1", ("concentration_gross", "top_4", "long", "old")),
-        (
-            "NComm_Postions_Long_All_NoCIT",
-            ("positions", "noncommercial_ex_index", "long", "all"),
-        ),
-        (
-            "Pct_OI_Tot_Rept_Long_All_NoCIT",
-            ("pct_of_oi", "total_reportable", "long", "all"),
-        ),
-        ("change_cit_short_all", ("change", "index_traders", "short", "all")),
-        ("change_open_interest_all", ("change", "all", "all", "all")),
-        ("market_and_exchange_names", None),
-        ("cftc_contract_market_code", None),
-        ("report_date_as_yyyy_mm_dd", None),
-        ("commodity", None),
-    ],
-)
-def test_parse_field(name: str, expected: tuple[str, ...] | None) -> None:
-    """Parse field names, including the CFTC's misspellings and traps."""
-    assert parse_field(name) == (Field(*expected) if expected else None)
-
-
-@pytest.mark.parametrize("family", REPORTS)
-def test_parse_field_agrees_with_the_cftc_titles(family: str) -> None:
-    """
-    Every numeric column parses, and its field name means what its title says.
-
-    The portal's column titles (``Prod_Merc_Positions_Long_Old``) always spell
-    out the crop year, while the field names lose it (``_1``) or, for one
-    legacy column, get it wrong, so the two decode independently.
-    """
-    columns = _META_BY_FAMILY[family]["columns"]
-    fields = []
-    for col in columns:
-        field = parse_field(col["fieldName"])
-        assert (field is not None) == (col["dataTypeName"] == "number"), col
-        assert field == parse_field(col["name"]), col
-        if field is not None:
-            assert field.measure in UNITS
-            fields.append(field)
-    assert len(fields) == len(set(fields))
-
-
-def test_field_vocabulary_by_family() -> None:
-    """Each family has its own trader categories."""
-
-    def categories(family: str) -> set[str]:
-        cols = _META_BY_FAMILY[family]["columns"]
-        found = {parse_field(c["fieldName"]) for c in cols} - {None}
-        return {f.category for f in found if f is not None}
-
-    shared = {"all", "total_reportable", "nonreportable"}
-    assert categories("legacy") == shared | {
-        "commercial",
-        "noncommercial",
-        "top_4",
-        "top_8",
-    }
-    assert categories("disaggregated") == shared | {
-        "producer_merchant",
-        "swap_dealer",
-        "managed_money",
-        "other_reportable",
-        "top_4",
-        "top_8",
-    }
-    assert categories("tff") == shared | {
-        "dealer",
-        "asset_manager",
-        "leveraged_funds",
-        "other_reportable",
-        "top_4",
-        "top_8",
-    }
-    assert categories("supplemental") == shared | {
-        "commercial_ex_index",
-        "noncommercial_ex_index",
-        "index_traders",
-    }
-
-
-# --------------------------------------------------------------------------- #
-# Query building
-# --------------------------------------------------------------------------- #
-@pytest.mark.parametrize(
-    ("start", "end", "lower", "upper"),
-    [
-        ("2024", "2024", "2024-01-01", "2025-01-01"),
-        ("2024-Q2", "2024-06", "2024-04-01", "2024-07-01"),
-        ("2024-01-02", "2024-01-02", "2024-01-02", "2024-01-03"),
-        (None, "2024-01-05T12:00", None, "2024-01-05 12:00"),
-        (pd.Timestamp("2024-03-01").date(), None, "2024-03-01", None),
-    ],
-)
-def test_bounds_cover_whole_periods(
-    start: Any, end: Any, lower: str | None, upper: str | None
-) -> None:
-    """Bounds cover whole periods."""
-    lo, hi = core._bounds(start, end)
-    assert lo == (pd.Timestamp(lower) if lower else None)
-    assert hi == (pd.Timestamp(upper) if upper else None)
-
-
-def test_bounds_reject_reversed_and_bad_dates() -> None:
-    """Bounds reject reversed and bad dates."""
-    with pytest.raises(ValueError, match="after end"):
-        core._bounds("2024-02", "2024-01")
-    with pytest.raises(ValueError, match="Cannot parse"):
-        core._bounds("someday", None)
-
-
-def test_build_where() -> None:
-    """Build where combines codes, dates, text filters and raw SoQL."""
-    clause = core._build_where(
-        ["067651", "06765T"],
-        "2024",
-        "2024",
-        {"commodity_name": "crude oil", "commodity_group_name": None, "x": []},
-        "open_interest_all > 0",
-    )
-    assert clause == (
-        "cftc_contract_market_code IN ('067651', '06765T') "
-        "AND report_date_as_yyyy_mm_dd >= '2024-01-01T00:00:00' "
-        "AND report_date_as_yyyy_mm_dd < '2025-01-01T00:00:00' "
-        "AND upper(commodity_name) IN ('CRUDE OIL') AND (open_interest_all > 0)"
-    )
-    assert core._build_where(None, None, None, {}, None) is None
-    assert (
-        core._in_clause("market_and_exchange_names", ["O'Brien"], ignore_case=True)
-        == "upper(market_and_exchange_names) IN ('O''BRIEN')"
-    )
-
-
-def test_as_list_and_codes() -> None:
-    """As list and codes."""
-    assert core._as_list("CRUDE OIL, LIGHT SWEET") == ["CRUDE OIL, LIGHT SWEET"]
-    assert core._as_list((" a ", "", "b")) == ["a", "b"]
-    assert core._as_list(" ") == []
-    assert core._as_list(67651) == ["67651"]
-    assert core._codes(["06765t", "067651"]) == ["06765T", "067651"]
-
-
-# --------------------------------------------------------------------------- #
-# Wide frames
-# --------------------------------------------------------------------------- #
 def test_get_data_wide_frame(client: CotClient, fake: FakeSocrata) -> None:
     """The wide frame keeps the CFTC's columns, typed and sorted."""
     frame = client.get_data("disaggregated", None, "2026-10", "2026-10")
@@ -443,7 +95,7 @@ def test_get_data_pages_and_caps(
     client: CotClient, fake: FakeSocrata, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Get data pages and caps."""
-    monkeypatch.setattr(core, "_PAGE_SIZE", 3)
+    monkeypatch.setattr(client_module, "_PAGE_SIZE", 3)
     assert len(client.legacy()) == 4
     assert [q["$offset"] for q in fake.data_calls()] == ["0", "3"]
     fake.calls.clear()
@@ -620,7 +272,7 @@ def test_tidy_shape(client: CotClient) -> None:
     assert set(tidy["unit"]) == {"contracts", "percent", "traders"}
     assert tidy["value"].notna().all()
     # One row per key; a market's series stays together, dates ascending.
-    assert not tidy.duplicated(list(core._TIDY_KEYS)).any()
+    assert not tidy.duplicated(list(frames._TIDY_KEYS)).any()
     assert (tidy["market_code"].iloc[0], tidy["market_code"].iloc[-1]) == (
         "023651",
         "067651",
@@ -758,62 +410,6 @@ def test_query_aggregate_without_group_has_no_default_order(
     assert fake.calls[-1][1]["$order"] == ":id"
 
 
-def test_typed_query_columns() -> None:
-    """Typed query columns."""
-    frame = core._typed(
-        [{"Last_Date": "2026-10-27T00:00:00.000", "n": "3", "cftc_market_code": "CBT "}]
-    )
-    assert frame["last_date"].dtype == "datetime64[ns]"
-    assert frame["n"].iloc[0] == "3"
-    assert frame["cftc_market_code"].iloc[0] == "CBT"
-
-
-# --------------------------------------------------------------------------- #
-# HTTP layer, token
-# --------------------------------------------------------------------------- #
-class FakeResponse:
-    """A minimal stand-in for :class:`requests.Response`."""
-
-    def __init__(self, status: int, body: Any = None, text: str = "") -> None:
-        """Set up the fake."""
-        self.status_code = status
-        self._body = body
-        self.text = text if body is None else json.dumps(body)
-        self.reason = "Reason"
-        self.headers: dict[str, str] = {}
-
-    def json(self) -> Any:
-        """Return the decoded body, or fail like a non-JSON answer."""
-        if self._body is None:
-            msg = "not JSON"
-            raise ValueError(msg)
-        return self._body
-
-
-class FakeSession:
-    """Answers GETs from a queue of responses and records the calls."""
-
-    def __init__(self, *responses: FakeResponse) -> None:
-        """Set up the fake."""
-        self.responses = list(responses)
-        self.calls: list[dict[str, Any]] = []
-        self.headers: dict[str, str] = {}
-
-    def get(self, url: str, **kwargs: Any) -> FakeResponse:
-        """Return the next queued response."""
-        self.calls.append({"url": url, **kwargs})
-        return self.responses.pop(0)
-
-
-def _session_client(session: FakeSession, **kwargs: Any) -> CotClient:
-    """Build a client on a fake session, throttled at the portal's limit."""
-    return CotClient(
-        requests_per_second=None,
-        session=cast("requests.Session", session),
-        **kwargs,
-    )
-
-
 def test_request_always_calls_the_api() -> None:
     """Every request goes to the API; repeating one calls it again."""
     session = FakeSession(
@@ -940,7 +536,7 @@ def test_every_page_and_retry_waits(
     monkeypatch: pytest.MonkeyPatch, throttle_sleeps: list[float]
 ) -> None:
     """Pages and retries each wait on one throttle shared by all clients."""
-    monkeypatch.setattr(core, "_PAGE_SIZE", 2)
+    monkeypatch.setattr(client_module, "_PAGE_SIZE", 2)
     monkeypatch.setattr("wrapkit.http._jitter", lambda: 1.0)
     session = FakeSession(
         FakeResponse(200, [{"a": "1"}, {"a": "2"}]),
@@ -1059,216 +655,4 @@ def test_update_csv_empty_files(client: CotClient, tmp_path: Path) -> None:
     path.write_text("")
     assert len(client.update_csv(path, "tff")) == 2
     path.write_text(f"{DATE_COLUMN},{CODE_COLUMN}\n")
-    assert core._last_date(path, DATE_COLUMN) is None
-
-
-# --------------------------------------------------------------------------- #
-# Command line
-# --------------------------------------------------------------------------- #
-@pytest.fixture
-def cli(client: CotClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
-    """The CLI class, building the fake-backed client, run from ``tmp_path``."""
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(core, "CotClient", lambda: client)
-    return core._Cli
-
-
-def test_cli_browsing(cli: Any) -> None:
-    """Cli browsing."""
-    assert "kh3c-gbw2" in fire.Fire(cli, command=["datasets"])
-    listing = fire.Fire(cli, command=["markets", "--search", "brent;corn"])
-    assert "06765T" in listing
-    assert "002602" in listing
-    assert "names" not in listing
-    assert "Prod_Merc_Positions_Long_Old" in fire.Fire(
-        cli, command=["columns", "disaggregated", "--combined"]
-    )
-
-
-def test_cli_get_data_and_out(cli: Any, tmp_path: Path, fake: FakeSocrata) -> None:
-    """Cli get data and out."""
-    text = fire.Fire(
-        cli,
-        command=[
-            "get-data",
-            "disaggregated",
-            "--markets",
-            "067651,023651",
-            "--start",
-            "2026",
-        ],
-    )
-    assert "m_money_positions_long_all" in text
-    assert "pct_of_oi" not in text  # only the main columns are printed
-    assert fake.wheres()[-1] == (
-        "cftc_contract_market_code IN ('067651', '023651') "
-        "AND report_date_as_yyyy_mm_dd >= '2026-01-01T00:00:00'"
-    )
-    status = fire.Fire(cli, command=["get-data", "legacy", "--tidy", "--out", "l.csv"])
-    assert status.startswith("Wrote ")
-    assert status.endswith(f"-> {Path('outputs') / 'l.csv'}")
-    assert (tmp_path / "outputs" / "l.csv").exists()
-    fire.Fire(cli, command=["markets", "--out", "m.json"])
-    assert "names" in json.loads((tmp_path / "outputs" / "m.json").read_text())[0]
-
-
-@pytest.mark.parametrize(
-    ("command", "dataset_id", "where"),
-    [
-        (["legacy", "--markets", "002602", "--combined"], "jun7-fc8e",
-         "cftc_contract_market_code IN ('002602')"),
-        (["disaggregated", "--search", "crude oil, light", "--end", "2026"], "72hh-3qpy",
-         "cftc_contract_market_code IN ('067651') AND report_date_as_yyyy_mm_dd < '2027-01-01T00:00:00'"),
-        (["disaggregated", "--group", "natural resources", "--tidy"], "72hh-3qpy",
-         "upper(commodity_group_name) IN ('NATURAL RESOURCES')"),
-        (["tff", "--markets", "13874a"], "gpe5-46if", "cftc_contract_market_code IN ('13874A')"),
-        (["supplemental", "--commodity", "corn;wheat"], "4zgm-a668",
-         "upper(commodity_name) IN ('CORN', 'WHEAT')"),
-    ],
-)  # fmt: skip
-def test_cli_report_commands(
-    cli: Any, fake: FakeSocrata, command: list[str], dataset_id: str, where: str
-) -> None:
-    """Cli report commands."""
-    fire.Fire(cli, command=[*command, "--out", "x.csv"])
-    assert fake.wheres() == [where]
-    assert f"resource/{dataset_id}.json" in [p for p, _ in fake.calls]
-
-
-def test_cli_query(cli: Any, fake: FakeSocrata) -> None:
-    """Cli query."""
-    text = fire.Fire(
-        cli,
-        command=[
-            "query",
-            "6dca-aqww",
-            "--where",
-            "commodity_name='CORN'",
-            "--max-rows",
-            "1",
-        ],
-    )
-    assert "CORN" in text
-    assert fake.calls[-1][1]["$where"] == "commodity_name='CORN'"
-
-
-def test_cli_update_csv(cli: Any, tmp_path: Path, fake: FakeSocrata) -> None:
-    """Cli update csv."""
-    command = [
-        "update-csv",
-        "wti.csv",
-        "disaggregated",
-        "--markets",
-        "067651",
-        "--start",
-        "2026",
-    ]
-    status = fire.Fire(cli, command=command)
-    assert status == f"Wrote 2 new/revised rows -> {Path('outputs') / 'wti.csv'}"
-    assert fake.wheres()[-1].endswith(
-        "report_date_as_yyyy_mm_dd >= '2026-01-01T00:00:00'"
-    )
-    status = fire.Fire(cli, command=command)
-    assert status.startswith("Wrote 0 new/revised rows")
-    # On later runs the look-back applies, not --start.
-    assert fake.wheres()[-1].endswith(
-        "report_date_as_yyyy_mm_dd >= '2026-09-29T00:00:00'"
-    )
-
-
-@pytest.mark.parametrize("tidy", [False, True])
-def test_cli_update_csv_start_applies_to_header_only_file(
-    cli: Any, tmp_path: Path, fake: FakeSocrata, *, tidy: bool
-) -> None:
-    """A CSV holding only a header is a first run, so ``--start`` applies."""
-    out = tmp_path / "outputs"
-    out.mkdir()
-    column = "date" if tidy else DATE_COLUMN
-    (out / "wti.csv").write_text(f"{column},{CODE_COLUMN}\n", encoding="utf-8")
-    command = ["update-csv", "wti.csv", "disaggregated", "--markets", "067651"]
-    if tidy:
-        command.append("--tidy")
-    fire.Fire(cli, command=[*command, "--start", "2026-10-27"])
-    assert fake.wheres()[-1].endswith(
-        "report_date_as_yyyy_mm_dd >= '2026-10-27T00:00:00'"
-    )
-
-
-def test_split() -> None:
-    """Split."""
-    assert core._split(None) is None
-    assert core._split("a; b;;") == ["a", "b"]
-    assert core._split("067651,023651;06765T", ",;") == ["067651", "023651", "06765T"]
-
-
-def test_main_turns_errors_into_exit_code(
-    cli: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Main turns errors into exit code."""
-    monkeypatch.setattr(sys, "argv", ["pycftc-client", "get-data", "nope"])
-    with pytest.raises(SystemExit) as excinfo:
-        core.main()
-    assert excinfo.value.code == 1
-    assert "Error: Unknown report 'nope'" in capsys.readouterr().err
-
-
-def test_main_runs_and_logs_to_file(
-    cli: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Main runs and logs to file."""
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["x", "tff", "--start", "2026", "--log-file", "run.log", "--log-level", "info"],
-    )
-    core.main()
-    log = (tmp_path / "outputs" / "run.log").read_text("utf-8")
-    assert "tff: fetched 2 rows" in log
-
-
-def test_main_columns() -> None:
-    """Main columns."""
-    frame = pd.DataFrame(
-        columns=[
-            DATE_COLUMN,
-            CODE_COLUMN,
-            NAME_COLUMN,
-            "open_interest_all",
-            "pct_of_oi_comm_long_all",
-            "comm_positions_long_old",
-        ]
-    )
-    assert core._main_columns(frame) == [
-        DATE_COLUMN,
-        CODE_COLUMN,
-        NAME_COLUMN,
-        "open_interest_all",
-    ]
-
-
-# --------------------------------------------------------------------------- #
-# Packaging
-# --------------------------------------------------------------------------- #
-def test_version_matches_citation() -> None:
-    """The version in pyproject.toml and CITATION.cff agree."""
-    root = Path(__file__).resolve().parents[1]
-    pyproject = (root / "pyproject.toml").read_text("utf-8")
-    citation = (root / "CITATION.cff").read_text("utf-8")
-    version = pyproject.split('version = "', 1)[1].split('"', 1)[0]
-    assert f'version: "{version}"' in citation
-
-
-# --------------------------------------------------------------------------- #
-# Live smoke test (opt in with -m live)
-# --------------------------------------------------------------------------- #
-@pytest.mark.live
-def test_live_wti_and_corn() -> None:
-    """Live WTI and corn positioning across the 2022 WTI rename."""
-    cot = CotClient()
-    wti = cot.disaggregated(search="WTI-PHYSICAL", start="2022-01", end="2022-03")
-    assert set(wti[CODE_COLUMN]) == {"067651"}
-    assert wti[NAME_COLUMN].nunique() == 2  # renamed in February 2022
-    assert len(wti) == 13
-    corn = cot.legacy("002602", start="2024-01", end="2024-01", tidy=True)
-    assert set(corn["crop"]) == {"all", "old", "other"}
-    assert corn["value"].notna().all()
+    assert incremental._last_date(path, DATE_COLUMN) is None

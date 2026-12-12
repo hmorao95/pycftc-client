@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- Code moved to the standard wrapper layout: `core.py` is split into `client.py` (`CotClient`, the limit and the token), `exceptions.py` (wrapkit's `RateLimitError`), `reports.py` (`Dataset`, `DATASETS`, `REPORTS` and the shared columns), `fields.py` (`Field`, `UNITS`, `parse_field`), `query.py` (SoQL filters), `frames.py` (typed frames and the tidy shape), `incremental.py` (`update_csv` helpers) and `cli.py` (the Fire CLI). The console script now targets `pycftc.cli:cli`, and `pycftc.__version__` gives the version. Public imports from `pycftc` and the `pycftc-client` command are unchanged.
 - Renamed to `pycftc-client` (was `cftc-cot-api`): the PyPI distribution and the repository (and the console command, where it carried the old name). The import package is unchanged.
 - Published to PyPI as `pycftc-client`; wrapkit now comes from PyPI
   (`wrapkit>=0.4,<0.5`).

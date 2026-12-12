@@ -1,0 +1,155 @@
+"""Building SoQL queries: filters, date bounds and the ``$where`` clause (no HTTP)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable  # Tells one filter value from several.
+from typing import TYPE_CHECKING
+
+import pandas as pd  # The tabular data type returned throughout.
+
+# Shared plumbing of the wrappers (logging, retries, frames, CLI).
+from wrapkit.frames import period_end, period_start
+
+from pycftc.reports import CODE_COLUMN, DATE_COLUMN
+
+if TYPE_CHECKING:
+    # Imported only for type checking; these names are used purely in annotations.
+    import datetime as dt
+    from collections.abc import Mapping, Sequence
+
+
+# --------------------------------------------------------------------------- #
+# Query building
+# --------------------------------------------------------------------------- #
+def _as_list(values: object) -> list[str]:
+    """
+    Normalise a filter value to a list of trimmed strings.
+
+    A single string is one value (never split: market names such as
+    ``"CRUDE OIL, LIGHT SWEET"`` contain commas).
+
+    Args:
+        values (object): A string, a scalar or an iterable of them.
+
+    Returns:
+        list[str]: The non-empty values as strings.
+    """
+    if isinstance(values, (str, bytes)) or not isinstance(values, Iterable):
+        return [str(values).strip()] if str(values).strip() else []
+    return [str(v).strip() for v in values if str(v).strip()]
+
+
+def _quote(value: str) -> str:
+    """
+    Quote a SoQL string literal.
+
+    Args:
+        value (str): The raw value.
+
+    Returns:
+        str: The value in single quotes, inner quotes doubled.
+    """
+    return "'" + value.replace("'", "''") + "'"
+
+
+def _bounds(
+    start: str | dt.date | None, end: str | dt.date | None
+) -> tuple[pd.Timestamp | None, pd.Timestamp | None]:
+    """
+    Turn inclusive period bounds into a half-open timestamp range.
+
+    A bound is a period: ``2024``, ``2024-Q2``, ``2024-06`` or a day. ``start``
+    is the period's first instant; ``end`` covers its whole period, so the
+    exclusive upper bound is the next period's start (the next day for a day).
+
+    Args:
+        start (str | dt.date | None): Inclusive lower bound.
+        end (str | dt.date | None): Inclusive upper bound.
+
+    Returns:
+        tuple[pd.Timestamp | None, pd.Timestamp | None]: ``(lower, upper)``,
+        ``upper`` exclusive.
+
+    Raises:
+        ValueError: If a bound cannot be parsed or ``start`` is after ``end``.
+    """
+    lower = period_start(str(start)) if start is not None else None
+    upper = None
+    if end is not None:
+        text = str(end)
+        upper = period_end(text)
+        # A day (not a year/quarter/month label) parses to itself: include it.
+        if upper == period_start(text) and upper == upper.normalize():
+            upper += pd.Timedelta(days=1)
+    if lower is not None and upper is not None and lower >= upper:
+        msg = f"start ({start}) is after end ({end})."
+        raise ValueError(msg)
+    return lower, upper
+
+
+def _in_clause(column: str, values: Sequence[str], *, ignore_case: bool) -> str:
+    """
+    Build a SoQL ``IN`` condition.
+
+    Args:
+        column (str): The column.
+        values (Sequence[str]): The accepted values.
+        ignore_case (bool): Compare upper-cased text.
+
+    Returns:
+        str: The condition, such as ``upper(commodity_name) IN ('CORN')``.
+    """
+    if ignore_case:
+        rendered = ", ".join(_quote(v.upper()) for v in values)
+        return f"upper({column}) IN ({rendered})"
+    return f"{column} IN ({', '.join(_quote(v) for v in values)})"
+
+
+def _build_where(
+    codes: Sequence[str] | None,
+    start: str | dt.date | None,
+    end: str | dt.date | None,
+    text_filters: Mapping[str, object],
+    where: str | None,
+) -> str | None:
+    """
+    Combine market codes, date bounds, text filters and raw SoQL into ``$where``.
+
+    Args:
+        codes (Sequence[str] | None): Market codes, or ``None`` for all.
+        start (str | dt.date | None): Inclusive first report date.
+        end (str | dt.date | None): Inclusive last report date.
+        text_filters (Mapping[str, object]): Column to value(s), matched
+            ignoring case; ``None`` values are skipped.
+        where (str | None): Extra raw SoQL condition.
+
+    Returns:
+        str | None: The clause, or ``None`` when there is nothing to filter.
+    """
+    parts: list[str] = []
+    if codes:
+        parts.append(_in_clause(CODE_COLUMN, codes, ignore_case=False))
+    lower, upper = _bounds(start, end)
+    if lower is not None:
+        parts.append(f"{DATE_COLUMN} >= '{lower.isoformat()}'")
+    if upper is not None:
+        parts.append(f"{DATE_COLUMN} < '{upper.isoformat()}'")
+    for column, values in text_filters.items():
+        if values is not None and (items := _as_list(values)):
+            parts.append(_in_clause(column, items, ignore_case=True))
+    if where:
+        parts.append(f"({where})")
+    return " AND ".join(parts) or None
+
+
+def _codes(values: object) -> list[str]:
+    """
+    Normalise market codes (``"067651"``, ``"06765t"``) to upper case.
+
+    Args:
+        values (object): One code or several.
+
+    Returns:
+        list[str]: The codes.
+    """
+    return [v.upper() for v in _as_list(values)]

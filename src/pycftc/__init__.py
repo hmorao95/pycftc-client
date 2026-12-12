@@ -6,8 +6,11 @@ weekly Commitments of Traders (COT) reports: open interest in U.S. futures
 markets broken down by trader category (commercials and non-commercials;
 producers and merchants, swap dealers, managed money; dealers, asset managers,
 leveraged funds; index traders). The implementation lives in
-:mod:`pycftc.core`; the names most callers need are re-exported here, so
-``from pycftc import CotClient`` is enough.
+:mod:`pycftc.client` (the client), :mod:`pycftc.exceptions`,
+:mod:`pycftc.reports` (the tables), :mod:`pycftc.fields` (field names),
+:mod:`pycftc.query` (SoQL), :mod:`pycftc.frames`, :mod:`pycftc.incremental`
+and :mod:`pycftc.cli` (the command line); the names most callers need are
+re-exported here, so ``from pycftc import CotClient`` is enough.
 
 Exports:
     CotClient: The client for report listings, markets and positions.
@@ -31,23 +34,21 @@ Exports:
 
 from __future__ import annotations
 
-from pycftc.core import (
-    BASE_URL,
+from pycftc.cli import main
+from pycftc.client import BASE_URL, RATE_LIMIT, TOKEN_ENVS, CotClient
+from pycftc.exceptions import RateLimitError
+from pycftc.fields import UNITS, Field, parse_field
+from pycftc.reports import (
     CODE_COLUMN,
     DATASETS,
     DATE_COLUMN,
     NAME_COLUMN,
-    RATE_LIMIT,
     REPORTS,
-    TOKEN_ENVS,
-    UNITS,
-    CotClient,
     Dataset,
-    Field,
-    RateLimitError,
-    main,
-    parse_field,
 )
+
+#: The package version (also in pyproject.toml and CITATION.cff).
+__version__ = "0.2.0"
 
 __all__ = [
     "BASE_URL",
