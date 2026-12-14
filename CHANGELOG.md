@@ -53,6 +53,17 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Security
 
+- `CotClient.to_excel` and the CLI's `--out` with an `.xlsx` file store text
+  that starts with `=`, in a cell or a column header, as text rather than as
+  a live formula, so a value such as `=HYPERLINK(...)` in the API's data
+  cannot run when the workbook is opened. The sheet name (`data`) and the
+  columns are unchanged. wrapkit is now required at `>=0.5,<0.6` (was
+  `>=0.4,<0.5`); its `write_frame` carries the fix.
+- With wrapkit 0.5, the app token is also masked in records from the
+  package's child loggers, and an unexpected error in the `pycftc-client`
+  command (one that is not an API, network or argument error) prints its
+  traceback with the app token masked instead of reaching Python's own
+  handler; it exits 1 as before.
 - GitHub Actions are pinned to commit SHAs, checkouts no longer keep the
   token, workflows get a read-only token by default (the Pages deploy job
   alone can write), and Dependabot waits seven days before proposing a
