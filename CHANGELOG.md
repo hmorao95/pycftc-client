@@ -21,6 +21,26 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- `CotClient` is built on wrapkit's `BaseClient` (`wrapkit.client`), which
+  now provides the session handling, the User-Agent, the timeout, the
+  retries, the throttle and the app token: read from `CFTC_APP_TOKEN` or
+  `SODA_APP_TOKEN`, sent in the `X-App-Token` header and masked in logs. The
+  constructor, methods, return values, error messages, log lines, the rate
+  limit and the CLI are unchanged. Small differences:
+  - `repr(client)` shows the settings: `CotClient(api_key=set, timeout=60.0)`
+    (it was `CotClient(app_token=set)`);
+  - the client can be closed (`close()`, or a `with` block), which closes a
+    session it created; `session` is now a read-only property, and the
+    client has `user_agent`, `retries` and `base_url` attributes;
+  - the User-Agent is sent with each request rather than set on the
+    client's own session, and carries the installed version (it said
+    `pycftc-client/0.1`); a caller's session that sets a User-Agent of its
+    own still keeps it, but one left with requests' default now sends the
+    client's;
+  - an app token is stripped of surrounding spaces, and a blank one (also in
+    the environment) counts as no token;
+  - a transport error (`requests.ConnectionError`, ...) is re-raised as the
+    same type without the original exception chained to it.
 - Require wrapkit 0.7 (`wrapkit>=0.7,<0.8`).
 - Require wrapkit 0.6 (`wrapkit>=0.6,<0.7`), whose `write_frame`
   refuses Excel output to a `.xls` name instead of writing an `.xlsx`

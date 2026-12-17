@@ -21,8 +21,8 @@ Layout:
 
 - `src/pycftc/`: the package.
   - `__init__.py` re-exports the public names and defines `__version__`.
-  - `client.py`: the `CotClient` client, the limit and the token; the only
-    module that makes HTTP requests.
+  - `client.py`: the `CotClient` client (a wrapkit `BaseClient`), the limit
+    and the token; the only module that makes HTTP requests.
   - `exceptions.py`: wrapkit's `RateLimitError`, re-exported.
   - `reports.py`: `Dataset`, `DATASETS`, `REPORTS` and the shared columns.
   - `fields.py`: `Field`, `UNITS` and `parse_field`.
@@ -45,9 +45,12 @@ Layout:
 - `outputs/`: default destination for CLI extracts (contents gitignored).
 
 Shared plumbing comes from [`wrapkit`](https://github.com/hmorao95/wrapkit),
-pinned by git tag in `pyproject.toml`: the package logger, secret redaction,
-the CLI log handlers and the `main()` runner, retries and the throttle, the
-User-Agent, period parsing,
+pinned by git tag in `pyproject.toml`: `CotClient` subclasses
+`wrapkit.client.BaseClient`, which owns the session (`close()`, `with`), the
+User-Agent, the timeout, the retries, the throttle and the app token (read
+from `TOKEN_ENVS`, sent in the `X-App-Token` header, masked in logs); wrapkit
+also gives the package logger, the CLI log handlers and the `main()` runner,
+period parsing,
 the tidy frame and polars conversion, the incremental helpers
 (`read_existing`, `select_new`, `upsert`), the file writer and the Fire
 helpers. Fix shared bugs there, release a tag, then bump the pin here.
@@ -155,9 +158,14 @@ time.
 - **Typing**: `mypy --strict` and `ty` must pass; annotate everything.
 - **Exceptions**: assign the message to a `msg` variable, then `raise` (ruff `EM`).
 - **HTTP**: every request goes through the single `CotClient._request` choke
-  point, which handles the throttle, retries and Socrata error messages. Tests mock
-  that method (or put a fake session underneath); never hit the network in the
-  default test run.
+  point, which sends it with `BaseClient._send` (throttle, retries, the token
+  header, the DEBUG request line) and decodes the JSON. The overridden
+  `_check` hook turns an error status into the short Socrata message
+  (`RuntimeError`). Declare client behaviour through `BaseClient`'s settings
+  and documented hooks rather than overriding its private methods. A
+  caller's session keeps its own User-Agent (`force_user_agent = False`).
+  Tests mock `_request` (or put a fake session underneath); never hit the
+  network in the default test run.
 - **Secrets**: the app token travels in the `X-App-Token` header. It is never
   logged or written to a file; `RedactFilter` masks it as
   a safety net.
@@ -170,9 +178,11 @@ time.
 
 ## Tests
 
-- `tests/conftest.py` records wrapkit's throttle sleeps instead of sleeping
-  and gives each test a fresh shared throttle budget (autouse
-  `throttle_sleeps`).
+- `tests/conftest.py` loads `wrapkit.testing`: its fixtures record wrapkit's
+  throttle and retry sleeps instead of sleeping (the clock moves on by each
+  sleep only, so waits are exact) and give each test a fresh shared throttle
+  budget (autouse `throttle_sleeps`); `cli_logger_fixture` removes the CLI's
+  log handlers after each test.
 - Feed the fake Socrata service in `tests/fakes.py` (`FakeSocrata.request`,
   which applies the market-code and date parts of `$where` and pages the
   fixtures) by monkeypatching `CotClient._request` (the `client` fixture), or

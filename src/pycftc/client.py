@@ -46,26 +46,19 @@ Example:
 
 from __future__ import annotations
 
-import os  # Reads the optional app token from the environment.
 import re  # Parses field names and recognises Socrata dataset ids.
 from pathlib import Path  # Cross-platform paths for the outputs.
-from typing import TYPE_CHECKING, Any, Literal, overload
+from typing import TYPE_CHECKING, Any, Literal, overload, override
 
 import pandas as pd  # The tabular data type returned throughout.
-import requests  # HTTP client for the Socrata API.
 
-# Shared plumbing of the wrappers (logging, retries, frames, CLI).
+# Shared plumbing of the wrappers (the client base, logging, frames, CLI).
+from wrapkit.client import BaseClient
 from wrapkit.frames import as_polars as _to_polars
-from wrapkit.http import (
-    RateLimit,
-    RetryPolicy,
-    Throttle,
-    get_with_retries,
-    user_agent,
-)
+from wrapkit.http import RateLimit, RetryPolicy
 from wrapkit.incremental import read_existing, select_new, upsert
 from wrapkit.io import write_frame
-from wrapkit.log import RedactFilter, loggable, package_logger
+from wrapkit.log import package_logger
 
 from pycftc.fields import UNITS, Field, parse_field
 from pycftc.frames import _TIDY_KEYS, _TIDY_VALUES, _to_tidy, _typed
@@ -86,6 +79,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
     import polars as pl
+    import requests
     from wrapkit.io import FrameFormat
 
     from pycftc.reports import (
@@ -118,12 +112,6 @@ _HOST = "publicreporting.cftc.gov"
 #: Environment variables read, in order, for an optional Socrata app token.
 TOKEN_ENVS = ("CFTC_APP_TOKEN", "SODA_APP_TOKEN")
 
-
-# Browser-like User-Agent naming this project.
-_USER_AGENT = user_agent(
-    "pycftc-client", "0.1", "https://github.com/hmorao95/pycftc-client"
-)
-
 # Rows per page; Socrata's documented maximum for a single SODA 2 request.
 _PAGE_SIZE = 50_000
 
@@ -142,21 +130,20 @@ _AGGREGATE = re.compile(
 # them silent until an application (or the CLI) attaches a handler.
 _log = package_logger(_PACKAGE)
 
-# Masks the app token in any log record, should one ever quote it.
-_REDACT = RedactFilter()
-
 
 # --------------------------------------------------------------------------- #
 # Client
 # --------------------------------------------------------------------------- #
-class CotClient:
+class CotClient(BaseClient):
     """
     Client for the CFTC Commitments of Traders reports.
 
     One instance lists the reports and their markets, describes a report's
-    columns and pulls rows into typed DataFrames, paging for you. Network
-    access, retries, the throttle and the optional app token are handled
-    internally. Every call goes to the API; answers are not stored on disk.
+    columns and pulls rows into typed DataFrames, paging for you. The session
+    (``close()`` and ``with``), the User-Agent, the timeout, the retries, the
+    throttle and the optional app token (sent in the ``X-App-Token`` header
+    and masked in logs) come from :class:`wrapkit.client.BaseClient`. Every
+    call goes to the API; answers are not stored on disk.
 
     Args:
         app_token (str | None): Socrata app token. Not needed; it only raises
@@ -172,7 +159,24 @@ class CotClient:
         max_retries (int): Retries after a 429/5xx answer or a dropped
             connection, with exponential back-off.
         session (requests.Session | None): Optional pre-configured session.
+            It keeps its own User-Agent, if it sets one.
     """
+
+    distribution = _DIST
+    project_url = "https://github.com/hmorao95/pycftc-client"
+    default_base_url = BASE_URL
+    default_timeout = 60.0
+    rate_limit = RATE_LIMIT
+    # Every client in this process shares one budget for the host.
+    throttle_key = _HOST
+    retry_policy = RetryPolicy()
+    logger = _log
+    error_class = RuntimeError
+    key_env = TOKEN_ENVS
+    key_header = "X-App-Token"
+    # A caller's session keeps a User-Agent of its own, as it always has; the
+    # client's is sent otherwise.
+    force_user_agent = False
 
     def __init__(
         self,
@@ -195,49 +199,45 @@ class CotClient:
             max_retries (int): Retries for 429/5xx answers and transport errors.
             session (requests.Session | None): Optional pre-built HTTP session.
         """
-        if app_token is None:
-            app_token = next(
-                (os.environ[k] for k in TOKEN_ENVS if os.environ.get(k)), None
-            )
-        self._app_token = app_token or None
-        if self._app_token:
-            # Belt and braces: the token travels in a header, but should any
-            # log line ever quote it, it is masked.
-            _REDACT.register(self._app_token)
-            _REDACT.install(_PACKAGE)
-        self.timeout = timeout
-        self._policy = RetryPolicy(max_retries=max_retries)
-        if session is None:
-            session = requests.Session()
-            session.headers["User-Agent"] = _USER_AGENT
-        self.session = session
-        self._throttle = Throttle(
-            requests_per_second, _log, limit=RATE_LIMIT, key=_HOST
+        # A token given (even "") wins over the environment; a blank one
+        # means none.
+        super().__init__(
+            api_key=app_token,
+            timeout=timeout,
+            requests_per_second=requests_per_second,
+            max_retries=max_retries,
+            session=session,
         )
         # Per-process memos of table metadata and market listings.
         self._meta: dict[str, dict[str, Any]] = {}
         self._markets: dict[str, pd.DataFrame] = {}
 
-    def __repr__(self) -> str:
-        """
-        Describe the client without revealing the app token.
-
-        Returns:
-            str: ``CotClient(app_token=set|unset)``.
-        """
-        token = "set" if self._app_token else "unset"
-        return f"CotClient(app_token={token})"
-
     # ------------------------------------------------------------------ #
     # HTTP
     # ------------------------------------------------------------------ #
+    @override
+    def _check(self, resp: requests.Response, label: str) -> None:
+        """
+        Turn an HTTP error answer into a short ``RuntimeError``.
+
+        Args:
+            resp (requests.Response): The portal's answer.
+            label (str): The request's path below :data:`BASE_URL`.
+
+        Raises:
+            RuntimeError: If the portal answers with an HTTP error.
+        """
+        if resp.status_code >= 400:  # ruff: ignore[magic-value-comparison] - HTTP error statuses
+            msg = f"CFTC API error (HTTP {resp.status_code}) for {label}: {_error_text(resp)}"
+            raise RuntimeError(msg)
+
     def _request(self, path: str, params: Sequence[tuple[str, str]] = ()) -> Any:  # ruff: ignore[any-type] - decoded JSON of any shape
         """
         Perform one GET below :data:`BASE_URL` and return the decoded JSON.
 
-        Calls the portal (waiting on the throttle, retrying 429/5xx answers
-        and dropped connections) and turns an HTTP error into a short
-        message.
+        Calls the portal through :meth:`~wrapkit.client.BaseClient._send`
+        (waiting on the throttle, retrying 429/5xx answers and dropped
+        connections); :meth:`_check` turns an HTTP error into a short message.
 
         Args:
             path (str): Path below the base URL, e.g. ``"resource/72hh-3qpy.json"``.
@@ -248,25 +248,8 @@ class CotClient:
 
         Raises:
             RuntimeError: If the portal answers with an HTTP error.
-        """
-        url = f"{BASE_URL}/{path}"
-        _log.debug("GET %s %s", path, loggable(params, ()))
-        headers = {"X-App-Token": self._app_token} if self._app_token else {}
-        resp = get_with_retries(
-            self.session,
-            url,
-            policy=self._policy,
-            throttle=self._throttle,
-            logger=_log,
-            label=path,
-            params=list(params),
-            headers=headers,
-            timeout=self.timeout,
-        )
-        if resp.status_code >= 400:  # ruff: ignore[magic-value-comparison] - HTTP error statuses
-            msg = f"CFTC API error (HTTP {resp.status_code}) for {path}: {_error_text(resp)}"
-            raise RuntimeError(msg)
-        return resp.json()
+        """  # ruff: ignore[docstring-extraneous-exception] - raised by _check
+        return self._send("GET", path, params=list(params)).json()
 
     def _rows(
         self,
