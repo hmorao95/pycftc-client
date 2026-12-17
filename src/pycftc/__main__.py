@@ -1,14 +1,10 @@
 """
-Module entry point enabling ``python -m pycftc``.
+Run the command-line interface as ``python -m pycftc``.
 
-Running the package as a module delegates to :func:`pycftc.core.main`, which
-launches the Fire-generated command-line interface, the same as the
-``pycftc-client`` console script.
+The ``pycftc-client`` console script runs the same :func:`pycftc.cli.cli`.
 """
 
-from __future__ import annotations
-
-from pycftc.core import main
+from pycftc.cli import cli
 
 if __name__ == "__main__":
-    main()
+    cli()

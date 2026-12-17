@@ -2,10 +2,12 @@
 
 [![PyPI](https://img.shields.io/pypi/v/pycftc-client.svg)](https://pypi.org/project/pycftc-client/)
 [![CI](https://github.com/hmorao95/pycftc-client/actions/workflows/ci.yml/badge.svg)](https://github.com/hmorao95/pycftc-client/actions/workflows/ci.yml)
+[![Docs](https://github.com/hmorao95/pycftc-client/actions/workflows/docs.yml/badge.svg)](https://github.com/hmorao95/pycftc-client/actions/workflows/docs.yml)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![Checked with mypy](https://img.shields.io/badge/mypy-checked-2a6db2.svg)](https://mypy-lang.org/)
+[![zizmor](https://img.shields.io/badge/%F0%9F%8C%88-zizmor-white?labelColor=white)](https://zizmor.sh/)
 [![Keep a Changelog](https://img.shields.io/badge/changelog-Keep%20a%20Changelog-orange.svg)](https://keepachangelog.com)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://opensource.org/licenses/MIT)
 
@@ -325,6 +327,61 @@ uv run pycftc-client update-csv energy.csv disaggregated --markets 067651 --log-
 `--log-level` takes `debug`, `info`, `warning` (the default, which keeps the
 CLI quiet) or `error`. When a command fails, the full traceback goes to the log
 (visible with `--log-level debug`, always kept in `--log-file`).
+
+## Layout
+
+<!-- docs-layout-start -->
+
+The package follows the [layout shared by every wrapkit-based
+wrapper](https://github.com/hmorao95/wrapkit#wrapper-layout): `client.py` is
+the only module that makes HTTP requests and `cli.py` holds the command line
+and its entry point `pycftc.cli:cli`.
+
+```text
+src/pycftc/
+  __init__.py          Public package interface for `pycftc`.
+  __main__.py          Run the command-line interface as `python -m pycftc`.
+  cli.py               Command-line interface: the `pycftc-client` console
+                       script and `python -m pycftc`.
+  client.py            Client for the CFTC Commitments of Traders reports
+                       (Socrata API).
+  exceptions.py        Exceptions raised by `pycftc`.
+  fields.py            Reading the CFTC's field names into measure, trader
+                       category, side and crop year (no HTTP).
+  frames.py            Typing Socrata rows into DataFrames and the tidy long
+                       shape (no HTTP).
+  incremental.py       Incremental CSV updates: the last stored date and the
+                       compared columns (no HTTP).
+  query.py             Building SoQL queries: filters, date bounds and the
+                       `$where` clause (no HTTP).
+  reports.py           The registry of the Commitments of Traders tables on the
+                       CFTC Public Reporting Environment (no HTTP).
+tests/
+  __init__.py          Tests for pycftc (never the network, but for the
+                       live-marked test).
+  conftest.py          Shared pytest fixtures.
+  fakes.py             Fakes shared by the tests: an in-memory Socrata service
+                       and a fake HTTP session.
+  test_cli.py          Tests for `pycftc.cli`: the Fire commands and the entry
+                       point.
+  test_client.py       Tests for `pycftc.client`, never on the network.
+  test_exceptions.py   Tests for `pycftc.exceptions`.
+  test_fields.py       Tests for `pycftc.fields`: field names.
+  test_frames.py       Tests for `pycftc.frames`.
+  test_incremental.py  Tests for `pycftc.incremental`.
+  test_init.py         Tests for `pycftc` itself: the version and the public
+                       names.
+  test_live.py         One live smoke test (opt in with `-m live`).
+  test_main.py         Tests for `pycftc.__main__` (`python -m pycftc`).
+  test_query.py        Tests for `pycftc.query`: SoQL filters and bounds.
+  test_reports.py      Tests for `pycftc.reports`: the registry and its
+                       resolution.
+  fixtures/            Recorded or synthetic answers; NOTICE.md gives their
+                       source.
+docs/                  Sphinx site.
+```
+
+<!-- docs-layout-end -->
 
 ## Development
 
