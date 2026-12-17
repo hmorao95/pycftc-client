@@ -12,11 +12,12 @@ import builtins
 import json
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pandas as pd
 import polars as pl
 import pytest
+import requests
 
 from pycftc import (
     CODE_COLUMN,
@@ -421,17 +422,40 @@ def test_request_always_calls_the_api() -> None:
     call = session.calls[0]
     assert call["url"] == "https://publicreporting.cftc.gov/resource/72hh-3qpy.json"
     assert call["params"] == params
-    assert call["headers"] == {}
+    # No token, no X-App-Token header: only the client's User-Agent.
+    assert call["headers"] == {"User-Agent": cot.user_agent}
+    assert call["timeout"] == pytest.approx(60.0)
     # The same request again is answered by the API, not from storage.
     assert cot._request("resource/72hh-3qpy.json", params) == [{"a": "2"}]
     assert len(session.calls) == 2
 
 
 def test_default_session() -> None:
-    """Default session."""
-    cot = CotClient()
-    assert "pycftc-client" in str(cot.session.headers["User-Agent"])
-    assert repr(cot).endswith("app_token=unset)")
+    """The client's own session sends the client's User-Agent; repr shows settings."""
+    session = FakeSession(FakeResponse(200, []))
+    cot = _session_client(session)
+    assert cot.user_agent.startswith("Mozilla/5.0")
+    assert "pycftc-client/" in cot.user_agent
+    assert "https://github.com/hmorao95/pycftc-client" in cot.user_agent
+    cot._request("resource/x.json")
+    assert session.calls[0]["headers"]["User-Agent"] == cot.user_agent
+    assert repr(CotClient()) == "CotClient(api_key=unset, timeout=60.0)"
+    assert repr(CotClient(timeout=5)) == "CotClient(api_key=unset, timeout=5)"
+    with CotClient() as own:
+        assert isinstance(own.session, requests.Session)
+
+
+def test_callers_session_keeps_its_user_agent() -> None:
+    """A caller's session that sets a User-Agent keeps it (force_user_agent off)."""
+    assert CotClient.force_user_agent is False
+    session = FakeSession(FakeResponse(200, []))
+    session.headers["User-Agent"] = "my-app/1.0"
+    cot = _session_client(session)
+    cot._request("resource/x.json")
+    assert "User-Agent" not in (session.calls[0].get("headers") or {})
+    cot.close()
+    # The caller's session is left open.
+    assert cot.session is cast("requests.Session", session)
 
 
 @pytest.mark.parametrize("env", TOKEN_ENVS)
@@ -446,16 +470,19 @@ def test_app_token_header_and_redaction(
     session = FakeSession(FakeResponse(200, []))
     cot = _session_client(session)
     assert token not in repr(cot)
-    assert repr(cot).endswith("app_token=set)")
+    assert repr(cot) == "CotClient(api_key=set, timeout=60.0)"
     with caplog.at_level(logging.DEBUG, logger="pycftc"):
         cot._request("resource/72hh-3qpy.json", [("$limit", "1")])
         logging.getLogger("pycftc").warning("leak %s", token)
-    assert session.calls[0]["headers"] == {"X-App-Token": token}
+    assert session.calls[0]["headers"] == {
+        "User-Agent": cot.user_agent,
+        "X-App-Token": token,
+    }
     assert token not in caplog.text
     assert "leak ***" in caplog.text
     # An explicit empty token overrides the environment.
     plain = _session_client(FakeSession(), app_token="")
-    assert plain._app_token is None
+    assert plain._api_key is None
 
 
 def test_cftc_token_wins_over_soda(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -463,7 +490,7 @@ def test_cftc_token_wins_over_soda(monkeypatch: pytest.MonkeyPatch) -> None:
     token = "cftc-token-abcdef"  # ruff: ignore[hardcoded-password-string] - a fake token
     monkeypatch.setenv("CFTC_APP_TOKEN", token)
     monkeypatch.setenv("SODA_APP_TOKEN", "soda-token-abcdef")
-    assert _session_client(FakeSession())._app_token == token
+    assert _session_client(FakeSession())._api_key == token
 
 
 def test_http_errors_are_short() -> None:
@@ -502,9 +529,8 @@ def test_http_errors_are_short() -> None:
         cot._request("resource/x.json")
 
 
-def test_retries_on_server_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_retries_on_server_errors() -> None:
     """Retries on server errors."""
-    monkeypatch.setattr("wrapkit.http.time.sleep", lambda _s: None)
     session = FakeSession(
         FakeResponse(503, {"message": "busy"}), FakeResponse(200, [1])
     )
@@ -537,7 +563,6 @@ def test_every_page_and_retry_waits(
 ) -> None:
     """Pages and retries each wait on one throttle shared by all clients."""
     monkeypatch.setattr(client_module, "_PAGE_SIZE", 2)
-    monkeypatch.setattr("wrapkit.http._jitter", lambda: 1.0)
     session = FakeSession(
         FakeResponse(200, [{"a": "1"}, {"a": "2"}]),
         FakeResponse(503, {"message": "busy"}),
@@ -556,16 +581,15 @@ def test_every_page_and_retry_waits(
     assert len(cot._rows("x-y", [("$order", ":id")])) == 3
     assert len(session.calls) == 3
     assert len(waits) == 3
-    # The first request goes at once; the others wait for the limit (the
-    # clock barely moves, so close to a full second each), besides the
-    # one-second back-off after the 503.
-    assert len([s for s in throttle_sleeps if s > 0.9]) >= 3
+    # The first request goes at once; the second page waits a full second
+    # for the limit, then the 503 backs off one second, which already spaces
+    # the retry by the limit (the clock moves on by each sleep only).
+    assert throttle_sleeps == [1.0, 1.0]
     # A second client shares the budget: its first request waits too.
     other = _session_client(FakeSession(FakeResponse(200, [])))
     throttle_sleeps.clear()
     other._request("resource/x.json")
-    assert throttle_sleeps
-    assert throttle_sleeps[0] > 0.9
+    assert throttle_sleeps == [1.0]
 
 
 # --------------------------------------------------------------------------- #

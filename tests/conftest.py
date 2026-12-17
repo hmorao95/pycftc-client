@@ -2,51 +2,45 @@
 
 from __future__ import annotations
 
-import logging
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from wrapkit.testing import cli_logger_fixture
 
 from pycftc import TOKEN_ENVS, CotClient
 from pycftc import cli as cli_module
 from tests.fakes import FakeSocrata
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
     from pathlib import Path
+
+# wrapkit's fixtures: a fresh throttle history and recorded sleeps.
+pytest_plugins = ["wrapkit.testing"]
 
 
 @pytest.fixture(autouse=True)
-def throttle_sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+def throttle_sleeps(
+    wrapkit_fresh_throttles: None, wrapkit_sleeps: list[float]
+) -> list[float]:
     """
     Record wrapkit's sleeps instead of sleeping, with a fresh throttle budget.
 
     Every client shares one throttle budget per host for the whole process, so
-    each test starts from an empty history and no test waits for real.
+    each test starts from an empty history and no test waits for real. The
+    clock moves on by each recorded sleep only, so the waits come out exact.
 
     Args:
-        monkeypatch (pytest.MonkeyPatch): Patches ``time.sleep`` in wrapkit
-            and the shared throttle states.
+        wrapkit_fresh_throttles (None): Clears the shared throttle states.
+        wrapkit_sleeps (list[float]): wrapkit's recorded sleeps.
 
     Returns:
         list[float]: The sleeps requested, in seconds.
     """
-    sleeps: list[float] = []
-    monkeypatch.setattr("wrapkit.http._SHARED", {})
-    monkeypatch.setattr("wrapkit.http.time.sleep", sleeps.append)
-    return sleeps
+    return wrapkit_sleeps
 
 
-@pytest.fixture(autouse=True)
-def _close_cli_log_handlers() -> Iterator[None]:
-    """Remove the handlers a CLI run attached, so no log file stays open."""
-    yield
-    logger = logging.getLogger("pycftc")
-    for handler in list(logger.handlers):
-        if getattr(handler, cli_module._CLI_HANDLER_FLAG, False):
-            logger.removeHandler(handler)
-            handler.close()
-    logger.setLevel(logging.NOTSET)
+# Remove the handlers a CLI run attached, so no log file stays open.
+_close_cli_log_handlers = cli_logger_fixture("pycftc", cli_module._CLI_HANDLER_FLAG)
 
 
 @pytest.fixture(autouse=True)
