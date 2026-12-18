@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- Require wrapkit 0.8 (`wrapkit>=0.8,<0.9`).
 - `CotClient` is built on wrapkit's `BaseClient` (`wrapkit.client`), which
   now provides the session handling, the User-Agent, the timeout, the
   retries, the throttle and the app token: read from `CFTC_APP_TOKEN` or
