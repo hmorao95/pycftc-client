@@ -1,41 +1,41 @@
 """
-Tests for :mod:`pycftc.client`, never on the network.
+This module tests :mod:`pycftc.client`, never on the network.
 
 The fake service is fed to the client by monkeypatching
 :meth:`CotClient._request` (the single HTTP choke point), or a fake
 ``requests.Session`` is put underneath it.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import builtins
-import json
-import logging
-from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+import builtins  # For hiding polars from the import system
+import json  # For reading the written JSON
+import logging  # For log levels and the HTTP loggers
+from pathlib import Path  # For the temporary output paths
+from typing import TYPE_CHECKING, Any, cast  # For type hints and casts
 
-import pandas as pd
-import polars as pl
-import pytest
-import requests
+import pandas as pd  # For reading back the written files
+import polars as pl  # For the polars frame type
+import pytest  # For fixtures, monkeypatching and raises
+import requests  # For the session type
 
 from pycftc import (
-    CODE_COLUMN,
-    DATE_COLUMN,
-    RATE_LIMIT,
-    TOKEN_ENVS,
-    CotClient,
-    RateLimitError,
-    frames,
-    incremental,
+    CODE_COLUMN,  # For the market code column
+    DATE_COLUMN,  # For the report date column
+    RATE_LIMIT,  # For the rate limit
+    TOKEN_ENVS,  # For the token variables
+    CotClient,  # For the client
+    RateLimitError,  # For the error a too-fast rate raises
+    frames,  # For the tidy keys
+    incremental,  # For the last stored date
 )
-from pycftc import client as client_module
+from pycftc import client as client_module  # For patching the client module
 from tests.fakes import (
-    _META_BY_FAMILY,
-    FakeResponse,
-    FakeSession,
-    FakeSocrata,
-    _session_client,
+    _META_BY_FAMILY,  # For the metadata of each report family
+    FakeResponse,  # For canned responses
+    FakeSession,  # For the fake session
+    FakeSocrata,  # For the fake Socrata service
+    _session_client,  # For a client on a fake session
 )
 
 if TYPE_CHECKING:
@@ -43,7 +43,7 @@ if TYPE_CHECKING:
 
 
 def test_get_data_wide_frame(client: CotClient, fake: FakeSocrata) -> None:
-    """The wide frame keeps the CFTC's columns, typed and sorted."""
+    """This function checks that the wide frame keeps the CFTC's columns, typed and sorted."""
     frame = client.get_data("disaggregated", None, "2026-10", "2026-10")
     meta_cols = [c["fieldName"] for c in _META_BY_FAMILY["disaggregated"]["columns"]]
     assert list(frame.columns) == meta_cols
@@ -74,7 +74,7 @@ def test_get_data_wide_frame(client: CotClient, fake: FakeSocrata) -> None:
 
 
 def test_get_data_lower_cases_supplemental_keys(client: CotClient) -> None:
-    """The supplemental report's mixed-case keys become the metadata's names."""
+    """This function checks that the supplemental report's mixed-case keys become the metadata's names."""
     frame = client.supplemental(commodity="corn")
     assert "ncomm_postions_long_all_nocit" in frame.columns
     assert not [c for c in frame.columns if c != c.lower()]
@@ -84,7 +84,7 @@ def test_get_data_lower_cases_supplemental_keys(client: CotClient) -> None:
 
 
 def test_get_data_fills_missing_cells(client: CotClient, fake: FakeSocrata) -> None:
-    """A column empty in every row still appears (Socrata drops empty keys)."""
+    """This function checks that a column empty in every row still appears (Socrata drops empty keys)."""
     for row in fake.rows["gpe5-46if"]:
         row.pop("traders_dealer_long_all", None)
     frame = client.tff()
@@ -95,7 +95,7 @@ def test_get_data_fills_missing_cells(client: CotClient, fake: FakeSocrata) -> N
 def test_get_data_pages_and_caps(
     client: CotClient, fake: FakeSocrata, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Get data pages and caps."""
+    """This function checks that get_data pages and caps the rows."""
     monkeypatch.setattr(client_module, "_PAGE_SIZE", 3)
     assert len(client.legacy()) == 4
     assert [q["$offset"] for q in fake.data_calls()] == ["0", "3"]
@@ -105,7 +105,7 @@ def test_get_data_pages_and_caps(
 
 
 def test_get_data_empty(client: CotClient) -> None:
-    """An empty answer is an empty frame with the report's columns."""
+    """This function checks that an empty answer is an empty frame with the report's columns."""
     frame = client.tff(combined=True)
     assert frame.empty
     assert DATE_COLUMN in frame.columns
@@ -125,7 +125,7 @@ def test_get_data_empty(client: CotClient) -> None:
 
 
 def test_get_data_refuses_empty_markets(client: CotClient, fake: FakeSocrata) -> None:
-    """``markets=[]`` raises instead of fetching the whole table."""
+    """This function checks that ``markets=[]`` raises instead of fetching the whole table."""
     with pytest.raises(ValueError, match="markets was given but holds no"):
         client.legacy([])
     with pytest.raises(ValueError, match="markets was given"):
@@ -134,7 +134,7 @@ def test_get_data_refuses_empty_markets(client: CotClient, fake: FakeSocrata) ->
 
 
 def test_get_data_rejects_bad_payload(client: CotClient, fake: FakeSocrata) -> None:
-    """Get data rejects bad payload."""
+    """This function checks that get_data rejects a bad payload."""
     fake.rows["72hh-3qpy"] = {"error": True}
     with pytest.raises(RuntimeError, match="Unexpected answer for 72hh-3qpy"):
         client.disaggregated()
@@ -159,13 +159,13 @@ def test_helpers_map_to_their_table(
     kwargs: dict[str, Any],
     dataset_id: str,
 ) -> None:
-    """Each report helper reads its table, futures only or combined."""
+    """This function checks that each report helper reads its table, futures only or combined."""
     getattr(client, method)(start="2026-10-27", **kwargs)
     assert next(p for p, _ in fake.calls) == f"resource/{dataset_id}.json"
 
 
 def test_helpers_pass_filters(client: CotClient, fake: FakeSocrata) -> None:
-    """Helpers pass filters."""
+    """This function checks that the report helpers pass their filters on."""
     client.legacy(["002602"], group="agriculture", subgroup="grains", commodity="corn")
     assert fake.wheres() == [
         (
@@ -181,7 +181,7 @@ def test_helpers_pass_filters(client: CotClient, fake: FakeSocrata) -> None:
 # Markets and search
 # --------------------------------------------------------------------------- #
 def test_markets_one_row_per_code(client: CotClient, fake: FakeSocrata) -> None:
-    """Markets collapse a code's renames into one row."""
+    """This function checks that markets collapse a code's renames into one row."""
     table = client.markets()
     assert list(table.columns) == [
         "market_code",
@@ -217,7 +217,7 @@ def test_markets_one_row_per_code(client: CotClient, fake: FakeSocrata) -> None:
 
 
 def test_markets_filters(client: CotClient) -> None:
-    """Markets filters."""
+    """This function checks the filters of markets."""
     assert list(client.markets(search="crude oil, light")["market_code"]) == ["067651"]
     assert list(client.markets(search=["brent", "06765t"])["market_code"]) == ["06765T"]
     assert list(client.markets(search="023651")["market_code"]) == ["023651"]
@@ -231,7 +231,7 @@ def test_markets_filters(client: CotClient) -> None:
 
 
 def test_markets_empty_answer(client: CotClient, fake: FakeSocrata) -> None:
-    """Markets empty answer."""
+    """This function checks markets on an empty answer."""
     fake.markets = []
     table = client.markets("legacy")
     assert table.empty
@@ -239,7 +239,7 @@ def test_markets_empty_answer(client: CotClient, fake: FakeSocrata) -> None:
 
 
 def test_search_resolves_codes(client: CotClient, fake: FakeSocrata) -> None:
-    """A search finds a market under any of its names, then filters by code."""
+    """This function checks that a search finds a market under any of its names, then filters by code."""
     client.disaggregated(search="crude oil, light sweet")
     assert fake.wheres() == ["cftc_contract_market_code IN ('067651')"]
     client.disaggregated(["067651", "002602"], search=["wti", "corn"])
@@ -254,7 +254,7 @@ def test_search_resolves_codes(client: CotClient, fake: FakeSocrata) -> None:
 # Tidy and polars
 # --------------------------------------------------------------------------- #
 def test_tidy_shape(client: CotClient) -> None:
-    """The tidy shape decodes every measure column."""
+    """This function checks that the tidy shape decodes every measure column."""
     tidy = client.disaggregated(tidy=True)
     assert list(tidy.columns) == [
         "date",
@@ -291,7 +291,7 @@ def test_tidy_shape(client: CotClient) -> None:
 
 
 def test_tidy_legacy_crop_years(client: CotClient) -> None:
-    """The legacy spread columns land on the right crop years."""
+    """This function checks that the legacy spread columns land on the right crop years."""
     tidy = client.legacy("002602", "2026-10-27", tidy=True)
     spread = tidy[
         (tidy["measure"] == "positions")
@@ -306,7 +306,7 @@ def test_tidy_legacy_crop_years(client: CotClient) -> None:
 
 
 def test_tidy_drops_empty_cells(client: CotClient, fake: FakeSocrata) -> None:
-    """Tidy drops empty cells."""
+    """This function checks that the tidy shape drops empty cells."""
     for row in fake.rows["gpe5-46if"]:
         row.pop("dealer_positions_long_all")
     tidy = client.tff(tidy=True)
@@ -318,7 +318,7 @@ def test_tidy_drops_empty_cells(client: CotClient, fake: FakeSocrata) -> None:
 
 
 def test_polars_output(client: CotClient) -> None:
-    """Polars output."""
+    """This function checks the polars output."""
     wide = client.disaggregated(as_polars=True)
     assert isinstance(wide, pl.DataFrame)
     assert wide.height == 4
@@ -331,7 +331,7 @@ def test_polars_output(client: CotClient) -> None:
 def test_polars_missing_gives_hint(
     client: CotClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Polars missing gives hint."""
+    """This function checks that a missing polars gives a hint."""
     real_import = builtins.__import__
 
     def no_polars(name: str, *args: Any, **kwargs: Any) -> Any:
@@ -348,7 +348,7 @@ def test_polars_missing_gives_hint(
 # Columns and query
 # --------------------------------------------------------------------------- #
 def test_columns_describe_measures(client: CotClient, fake: FakeSocrata) -> None:
-    """Columns describe measures."""
+    """This function checks that columns describes the measures."""
     cols = client.columns("disaggregated", combined=True).set_index("column")
     assert len(cols) == 194
     row = cols.loc["prod_merc_positions_long_1"]
@@ -366,7 +366,7 @@ def test_columns_describe_measures(client: CotClient, fake: FakeSocrata) -> None
 
 
 def test_query_translates_soql(client: CotClient, fake: FakeSocrata) -> None:
-    """Query translates SoQL clauses and filters."""
+    """This function checks that query translates SoQL clauses and filters."""
     frame = client.query(
         "legacy", where="open_interest_all > 0", commodity_name="CORN", limit=1
     )
@@ -395,7 +395,7 @@ def test_query_translates_soql(client: CotClient, fake: FakeSocrata) -> None:
 def test_query_aggregate_without_group_has_no_default_order(
     client: CotClient, fake: FakeSocrata
 ) -> None:
-    """An ungrouped aggregate gets no ``:id`` order, which Socrata refuses."""
+    """This function checks that an ungrouped aggregate gets no ``:id`` order, which Socrata refuses."""
     client.query(
         "disaggregated",
         select="count(*) as n",
@@ -412,7 +412,7 @@ def test_query_aggregate_without_group_has_no_default_order(
 
 
 def test_request_always_calls_the_api() -> None:
-    """Every request goes to the API; repeating one calls it again."""
+    """This function checks that every request goes to the API; repeating one calls it again."""
     session = FakeSession(
         FakeResponse(200, [{"a": "1"}]), FakeResponse(200, [{"a": "2"}])
     )
@@ -431,7 +431,7 @@ def test_request_always_calls_the_api() -> None:
 
 
 def test_default_session() -> None:
-    """The client's own session sends the client's User-Agent; repr shows settings."""
+    """This function checks that the client's own session sends the client's User-Agent; repr shows settings."""
     session = FakeSession(FakeResponse(200, []))
     cot = _session_client(session)
     assert cot.user_agent.startswith("Mozilla/5.0")
@@ -446,7 +446,7 @@ def test_default_session() -> None:
 
 
 def test_callers_session_keeps_its_user_agent() -> None:
-    """A caller's session that sets a User-Agent keeps it (force_user_agent off)."""
+    """This function checks that a caller's session that sets a User-Agent keeps it (force_user_agent off)."""
     assert CotClient.force_user_agent is False
     session = FakeSession(FakeResponse(200, []))
     session.headers["User-Agent"] = "my-app/1.0"
@@ -464,7 +464,7 @@ def test_app_token_header_and_redaction(
     caplog: pytest.LogCaptureFixture,
     env: str,
 ) -> None:
-    """The token goes in the header, never in a log line."""
+    """This function checks that the token goes in the header, never in a log line."""
     token = "secret-token-123456"  # ruff: ignore[hardcoded-password-string] - a fake token
     monkeypatch.setenv(env, token)
     session = FakeSession(FakeResponse(200, []))
@@ -486,7 +486,7 @@ def test_app_token_header_and_redaction(
 
 
 def test_cftc_token_wins_over_soda(monkeypatch: pytest.MonkeyPatch) -> None:
-    """CFTC_APP_TOKEN wins over SODA_APP_TOKEN."""
+    """This function checks that CFTC_APP_TOKEN wins over SODA_APP_TOKEN."""
     token = "cftc-token-abcdef"  # ruff: ignore[hardcoded-password-string] - a fake token
     monkeypatch.setenv("CFTC_APP_TOKEN", token)
     monkeypatch.setenv("SODA_APP_TOKEN", "soda-token-abcdef")
@@ -494,7 +494,7 @@ def test_cftc_token_wins_over_soda(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_http_errors_are_short() -> None:
-    """Http errors are short."""
+    """This function checks that HTTP errors are short."""
     query_error = {
         "message": (
             "Query coordinator error: query.soql.no-such-column; "
@@ -530,7 +530,7 @@ def test_http_errors_are_short() -> None:
 
 
 def test_retries_on_server_errors() -> None:
-    """Retries on server errors."""
+    """This function checks the retries on server errors."""
     session = FakeSession(
         FakeResponse(503, {"message": "busy"}), FakeResponse(200, [1])
     )
@@ -543,14 +543,14 @@ def test_retries_on_server_errors() -> None:
 # Request limit
 # --------------------------------------------------------------------------- #
 def test_rate_limit_is_the_crawl_delay() -> None:
-    """The limit is robots.txt's one second, and the default rate is the limit."""
+    """This function checks that the limit is robots.txt's one second, and the default rate is the limit."""
     assert RATE_LIMIT.interval == pytest.approx(1.0)
     assert "Crawl-delay: 1" in RATE_LIMIT.source
     assert CotClient()._throttle.interval == pytest.approx(1.0)
 
 
 def test_rate_cannot_exceed_or_disable_the_limit() -> None:
-    """A faster rate raises; None and 0 mean the limit; slower is allowed."""
+    """This function checks that a faster rate raises; None and 0 mean the limit; slower is allowed."""
     with pytest.raises(RateLimitError, match="Crawl-delay"):
         CotClient(requests_per_second=2.0)
     assert CotClient(requests_per_second=None)._throttle.interval == pytest.approx(1.0)
@@ -561,7 +561,7 @@ def test_rate_cannot_exceed_or_disable_the_limit() -> None:
 def test_every_page_and_retry_waits(
     monkeypatch: pytest.MonkeyPatch, throttle_sleeps: list[float]
 ) -> None:
-    """Pages and retries each wait on one throttle shared by all clients."""
+    """This function checks that pages and retries each wait on one throttle shared by all clients."""
     monkeypatch.setattr(client_module, "_PAGE_SIZE", 2)
     session = FakeSession(
         FakeResponse(200, [{"a": "1"}, {"a": "2"}]),
@@ -573,7 +573,7 @@ def test_every_page_and_retry_waits(
     real_wait = cot._throttle.wait
 
     def counted() -> None:
-        """Count the wait, then wait."""
+        """This function counts the wait, then waits."""
         waits.append(None)
         real_wait()
 
@@ -596,7 +596,7 @@ def test_every_page_and_retry_waits(
 # Writers and incremental updates
 # --------------------------------------------------------------------------- #
 def test_writers(client: CotClient, tmp_path: Path) -> None:
-    """Writers."""
+    """This function checks the writers."""
     csv = client.to_csv(tmp_path / "d.csv", "disaggregated", as_polars=True)
     assert len(pd.read_csv(csv)) == 4
     xlsx = client.to_excel(tmp_path / "d.xlsx", "legacy", tidy=True)
@@ -610,7 +610,7 @@ def test_writers(client: CotClient, tmp_path: Path) -> None:
 
 
 def test_new_observations(client: CotClient, fake: FakeSocrata, tmp_path: Path) -> None:
-    """New observations."""
+    """This function checks new_observations."""
     old = client.disaggregated(tidy=True)
     first_week = old[old["date"] == pd.Timestamp("2026-10-20")]
     new = client.new_observations(first_week, "disaggregated", tidy=True)
@@ -634,7 +634,7 @@ def test_new_observations(client: CotClient, fake: FakeSocrata, tmp_path: Path) 
 def test_update_csv_cycle(
     client: CotClient, fake: FakeSocrata, tmp_path: Path, *, tidy: bool
 ) -> None:
-    """Create, re-run, then upsert a new week and a revision."""
+    """This function checks that update_csv creates, re-runs, then upserts a new week and a revision."""
     path = tmp_path / "wti.csv"
     rows = fake.rows["72hh-3qpy"]
     latest = [
@@ -666,7 +666,7 @@ def test_update_csv_cycle(
 
 
 def test_update_csv_shape_mismatch(client: CotClient, tmp_path: Path) -> None:
-    """A CSV in the other shape is refused, not overwritten."""
+    """This function checks that a CSV in the other shape is refused, not overwritten."""
     path = tmp_path / "x.csv"
     client.update_csv(path, "legacy")
     with pytest.raises(ValueError, match="no 'date' column; is it a tidy extract"):
@@ -674,7 +674,7 @@ def test_update_csv_shape_mismatch(client: CotClient, tmp_path: Path) -> None:
 
 
 def test_update_csv_empty_files(client: CotClient, tmp_path: Path) -> None:
-    """An empty file, or one without dates, is written from scratch."""
+    """This function checks that an empty file, or one without dates, is written from scratch."""
     path = tmp_path / "x.csv"
     path.write_text("")
     assert len(client.update_csv(path, "tff")) == 2

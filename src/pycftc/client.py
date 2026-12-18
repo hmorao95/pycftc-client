@@ -1,5 +1,5 @@
 """
-Client for the CFTC Commitments of Traders reports (Socrata API).
+This module provides the client for the CFTC Commitments of Traders reports (Socrata API).
 
 Every Friday the U.S. Commodity Futures Trading Commission (CFTC) publishes the
 Commitments of Traders (COT): the open interest of each futures market as of
@@ -44,46 +44,62 @@ Example:
     >>> cot.legacy(search="corn - chicago", start="2024", combined=True)
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import re  # Parses field names and recognises Socrata dataset ids.
-from pathlib import Path  # Cross-platform paths for the outputs.
-from typing import TYPE_CHECKING, Any, Literal, overload, override
+import re  # For trimming Socrata errors and spotting aggregates
+from pathlib import Path  # For the output file paths
+from typing import TYPE_CHECKING, Any, Literal, overload, override  # For type hints
 
-import pandas as pd  # The tabular data type returned throughout.
+import pandas as pd  # For the DataFrames the client returns
 
 # Shared plumbing of the wrappers (the client base, logging, frames, CLI).
-from wrapkit.client import BaseClient
-from wrapkit.frames import as_polars as _to_polars
-from wrapkit.http import RateLimit, RetryPolicy
-from wrapkit.incremental import read_existing, select_new, upsert
-from wrapkit.io import write_frame
-from wrapkit.log import package_logger
+from wrapkit.client import BaseClient  # For the shared client base
+from wrapkit.frames import as_polars as _to_polars  # For the polars conversion
+from wrapkit.http import RateLimit, RetryPolicy  # For the request limit and retries
+from wrapkit.incremental import read_existing, select_new, upsert  # For the CSV updates
+from wrapkit.io import write_frame  # For the CSV/Excel/Parquet/JSON writers
+from wrapkit.log import package_logger  # For the package logger
 
-from pycftc.fields import UNITS, Field, parse_field
-from pycftc.frames import _TIDY_KEYS, _TIDY_VALUES, _to_tidy, _typed
-from pycftc.incremental import _last_date, _numeric
-from pycftc.query import _as_list, _build_where, _codes
+from pycftc.fields import (
+    UNITS,  # For the units
+    Field,  # For the field record
+    parse_field,  # For parsing field names
+)
+from pycftc.frames import (
+    _TIDY_KEYS,  # For the tidy keys
+    _TIDY_VALUES,  # For the tidy values
+    _to_tidy,  # For the tidy shape
+    _typed,  # For typing the columns
+)
+from pycftc.incremental import (
+    _last_date,  # For the last stored date
+    _numeric,  # For the numeric columns
+)
+from pycftc.query import (
+    _as_list,  # For listing filters
+    _build_where,  # For the SoQL filter
+    _codes,  # For market codes
+)
 from pycftc.reports import (
-    _DATASET_LIST,
-    CODE_COLUMN,
-    DATE_COLUMN,
-    NAME_COLUMN,
-    _dataset_id,
-    _resolve,
+    _DATASET_LIST,  # For the dataset listing
+    CODE_COLUMN,  # For the market code column
+    DATE_COLUMN,  # For the report date column
+    NAME_COLUMN,  # For the market name column
+    _dataset_id,  # For a report's Socrata id
+    _resolve,  # For resolving a report name
 )
 
 if TYPE_CHECKING:
     # Imported only for type checking; these names are used purely in annotations.
-    import datetime as dt
-    from collections.abc import Iterable, Mapping, Sequence
+    import datetime as dt  # For date types
+    from collections.abc import Iterable, Mapping, Sequence  # For argument types
 
-    import polars as pl
-    import requests
-    from wrapkit.io import FrameFormat
+    import polars as pl  # For the polars return type
+    import requests  # For the session and response types
+    from wrapkit.io import FrameFormat  # For the output format type
 
     from pycftc.reports import (
-        Dataset,
+        Dataset,  # For the dataset record type
     )
 
 
@@ -136,7 +152,7 @@ _log = package_logger(_PACKAGE)
 # --------------------------------------------------------------------------- #
 class CotClient(BaseClient):
     """
-    Client for the CFTC Commitments of Traders reports.
+    This class is a client for the CFTC Commitments of Traders reports.
 
     One instance lists the reports and their markets, describes a report's
     columns and pulls rows into typed DataFrames, paging for you. The session
@@ -187,7 +203,7 @@ class CotClient(BaseClient):
         session: requests.Session | None = None,
     ) -> None:
         """
-        Initialise the client; performs no network access.
+        This method initialises the client; performs no network access.
 
         Args:
             app_token (str | None): Socrata app token; the ``CFTC_APP_TOKEN``
@@ -218,7 +234,7 @@ class CotClient(BaseClient):
     @override
     def _check(self, resp: requests.Response, label: str) -> None:
         """
-        Turn an HTTP error answer into a short ``RuntimeError``.
+        This method turns an HTTP error answer into a short ``RuntimeError``.
 
         Args:
             resp (requests.Response): The portal's answer.
@@ -233,7 +249,7 @@ class CotClient(BaseClient):
 
     def _request(self, path: str, params: Sequence[tuple[str, str]] = ()) -> Any:  # ruff: ignore[any-type] - decoded JSON of any shape
         """
-        Perform one GET below :data:`BASE_URL` and return the decoded JSON.
+        This method performs one GET below :data:`BASE_URL` and returns the decoded JSON.
 
         Calls the portal through :meth:`~wrapkit.client.BaseClient._send`
         (waiting on the throttle, retrying 429/5xx answers and dropped
@@ -259,7 +275,7 @@ class CotClient(BaseClient):
         offset: int = 0,
     ) -> list[dict[str, Any]]:
         """
-        Read every row of a SoQL query, one page of :data:`_PAGE_SIZE` at a time.
+        This method reads every row of a SoQL query, one page of :data:`_PAGE_SIZE` at a time.
 
         Args:
             dataset_id (str): The Socrata id.
@@ -303,7 +319,7 @@ class CotClient(BaseClient):
     @staticmethod
     def datasets() -> pd.DataFrame:
         """
-        List the COT report tables this package knows.
+        This method lists the COT report tables this package knows.
 
         Returns:
             pd.DataFrame: Columns ``[key, dataset_id, report, combined, since,
@@ -325,7 +341,7 @@ class CotClient(BaseClient):
 
     def metadata(self, report: str, *, combined: bool = False) -> dict[str, Any]:
         """
-        Return a report table's Socrata metadata (name, description, columns).
+        This method returns a report table's Socrata metadata (name, description, columns).
 
         Args:
             report (str): A report family, table key or Socrata id.
@@ -341,7 +357,7 @@ class CotClient(BaseClient):
 
     def _column_names(self, spec: Dataset) -> list[str]:
         """
-        Return a table's lower-case column names in portal order.
+        This method returns a table's lower-case column names in portal order.
 
         Args:
             spec (Dataset): The table.
@@ -357,7 +373,7 @@ class CotClient(BaseClient):
 
     def columns(self, report: str, *, combined: bool = False) -> pd.DataFrame:
         """
-        Describe a report's columns and what each measure column holds.
+        This method describes a report's columns and what each measure column holds.
 
         Args:
             report (str): A report family, table key or Socrata id.
@@ -390,7 +406,7 @@ class CotClient(BaseClient):
 
     def _market_table(self, spec: Dataset) -> pd.DataFrame:
         """
-        Summarise a table's markets: one row per market code.
+        This method summarises a table's markets: one row per market code.
 
         Args:
             spec (Dataset): The table.
@@ -452,7 +468,7 @@ class CotClient(BaseClient):
         combined: bool = False,
     ) -> pd.DataFrame:
         """
-        List the markets (contracts) of a report, one row per market code.
+        This method lists the markets (contracts) of a report, one row per market code.
 
         The CFTC renames markets (``CRUDE OIL, LIGHT SWEET`` became
         ``WTI-PHYSICAL`` in 2022) but keeps their code, so each code gets its
@@ -515,7 +531,7 @@ class CotClient(BaseClient):
         search: str | Iterable[str] | None,
     ) -> list[str] | None:
         """
-        Resolve the ``markets`` and ``search`` arguments to market codes.
+        This method resolves the ``markets`` and ``search`` arguments to market codes.
 
         Args:
             spec (Dataset): The table.
@@ -604,7 +620,7 @@ class CotClient(BaseClient):
         as_polars: bool = False,
     ) -> pd.DataFrame | pl.DataFrame:
         """
-        Fetch a COT report into a DataFrame, paging automatically.
+        This method fetches a COT report into a DataFrame, paging automatically.
 
         The default (wide) frame is the report as the CFTC publishes it: one
         row per market and report date, every column under its CFTC field
@@ -680,7 +696,7 @@ class CotClient(BaseClient):
 
     def _fetch(self, report: str, kwargs: Mapping[str, Any]) -> pd.DataFrame:
         """
-        Run :meth:`get_data` for a pandas result, ignoring ``as_polars``.
+        This method runs :meth:`get_data` for a pandas result, ignoring ``as_polars``.
 
         Args:
             report (str): The report.
@@ -739,7 +755,7 @@ class CotClient(BaseClient):
         as_polars: bool = False,
     ) -> pd.DataFrame | pl.DataFrame:
         """
-        The legacy report: commercial and non-commercial traders.
+        This method fetches the legacy report: commercial and non-commercial traders.
 
         Every market, futures only since 1986 (``6dca-aqww``) or futures and
         options combined since 1995 (``jun7-fc8e``). Categories:
@@ -814,7 +830,7 @@ class CotClient(BaseClient):
         as_polars: bool = False,
     ) -> pd.DataFrame | pl.DataFrame:
         """
-        The disaggregated report: physical and financial commodity traders.
+        This method fetches the disaggregated report: physical and financial commodity traders.
 
         Agricultural and natural-resource markets since June 2006, futures only
         (``72hh-3qpy``) or combined (``kh3c-gbw2``). Categories:
@@ -890,7 +906,7 @@ class CotClient(BaseClient):
         as_polars: bool = False,
     ) -> pd.DataFrame | pl.DataFrame:
         """
-        The Traders in Financial Futures (TFF) report.
+        This method fetches the Traders in Financial Futures (TFF) report.
 
         Financial markets (currencies, interest rates, equity indices, VIX,
         the Bloomberg commodity index) since June 2006, futures only
@@ -957,7 +973,7 @@ class CotClient(BaseClient):
         as_polars: bool = False,
     ) -> pd.DataFrame | pl.DataFrame:
         """
-        The supplemental (commodity index traders, CIT) report.
+        This method fetches the supplemental (commodity index traders, CIT) report.
 
         Thirteen agricultural markets since 2006, futures and options combined
         only (``4zgm-a668``). Categories: ``index_traders``,
@@ -987,7 +1003,7 @@ class CotClient(BaseClient):
         self, dataset: str, max_rows: int | None = None, **soql: str | int
     ) -> pd.DataFrame:
         """
-        Run any SoQL query against a report (or any table on the portal).
+        This method runs any SoQL query against a report (or any table on the portal).
 
         Parameters are SoQL clauses named with or without the ``$``:
         ``select``, ``where``, ``order``, ``group``, ``having``, ``q``,
@@ -1053,7 +1069,7 @@ class CotClient(BaseClient):
         self, path: str | Path, fmt: FrameFormat, report: str, kwargs: Mapping[str, Any]
     ) -> Path:
         """
-        Fetch with :meth:`get_data` and write the result.
+        This method fetches with :meth:`get_data` and writes the result.
 
         Args:
             path (str | Path): Destination.
@@ -1071,7 +1087,7 @@ class CotClient(BaseClient):
 
     def to_csv(self, path: str | Path, report: str, **kwargs: Any) -> Path:
         """
-        Fetch with :meth:`get_data` and write a CSV.
+        This method fetches with :meth:`get_data` and writes a CSV.
 
         Args:
             path (str | Path): Destination ``.csv`` path.
@@ -1085,7 +1101,7 @@ class CotClient(BaseClient):
 
     def to_excel(self, path: str | Path, report: str, **kwargs: Any) -> Path:
         """
-        Fetch with :meth:`get_data` and write an Excel workbook (sheet ``data``).
+        This method fetches with :meth:`get_data` and writes an Excel workbook (sheet ``data``).
 
         Args:
             path (str | Path): Destination ``.xlsx`` path.
@@ -1099,7 +1115,7 @@ class CotClient(BaseClient):
 
     def to_parquet(self, path: str | Path, report: str, **kwargs: Any) -> Path:
         """
-        Fetch with :meth:`get_data` and write a Parquet file.
+        This method fetches with :meth:`get_data` and writes a Parquet file.
 
         Args:
             path (str | Path): Destination ``.parquet`` path.
@@ -1113,7 +1129,7 @@ class CotClient(BaseClient):
 
     def to_json(self, path: str | Path, report: str, **kwargs: Any) -> Path:
         """
-        Fetch with :meth:`get_data` and write JSON records (ISO dates).
+        This method fetches with :meth:`get_data` and writes JSON records (ISO dates).
 
         Args:
             path (str | Path): Destination ``.json`` path.
@@ -1133,7 +1149,7 @@ class CotClient(BaseClient):
         fresh: pd.DataFrame, *, tidy: bool
     ) -> tuple[list[str], list[str], str]:
         """
-        Return the key, compared and date columns of an extract.
+        This method returns the key, compared and date columns of an extract.
 
         Args:
             fresh (pd.DataFrame): A freshly fetched frame.
@@ -1157,7 +1173,7 @@ class CotClient(BaseClient):
         **kwargs: Any,
     ) -> pd.DataFrame:
         """
-        Fetch only the rows missing from an already-extracted set.
+        This method fetches only the rows missing from an already-extracted set.
 
         The file-free building block behind :meth:`update_csv`: it fetches with
         :meth:`get_data` and returns the rows whose key (report date and market
@@ -1201,7 +1217,7 @@ class CotClient(BaseClient):
         **kwargs: Any,
     ) -> pd.DataFrame:
         """
-        Incrementally update a CSV with new and revised report weeks.
+        This method incrementally updates a CSV with new and revised report weeks.
 
         On the first run the full extract is written. Later runs re-fetch only
         from ``lookback_days`` before the last stored report date (the CFTC
@@ -1253,7 +1269,7 @@ class CotClient(BaseClient):
 
 def _error_text(resp: requests.Response) -> str:
     """
-    Extract a short error message from a Socrata error answer.
+    This function extracts a short error message from a Socrata error answer.
 
     Socrata answers errors with JSON such as ``{"message": ..., "code": ...}``;
     a query error quotes the whole compiled query after ``; position:``, which

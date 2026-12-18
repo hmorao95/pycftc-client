@@ -1,14 +1,14 @@
-"""Tests for :mod:`pycftc.query`: SoQL filters and bounds."""
+"""This module tests :mod:`pycftc.query`: SoQL filters and bounds."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any  # For type hints
 
-import pandas as pd
-import pytest
+import pandas as pd  # For the expected timestamps
+import pytest  # For parametrising and raises
 
 from pycftc import (
-    query,
+    query,  # For the query helpers
 )
 
 if TYPE_CHECKING:
@@ -28,14 +28,14 @@ if TYPE_CHECKING:
 def test_bounds_cover_whole_periods(
     start: Any, end: Any, lower: str | None, upper: str | None
 ) -> None:
-    """Bounds cover whole periods."""
+    """This function checks that the bounds cover whole periods."""
     lo, hi = query._bounds(start, end)
     assert lo == (pd.Timestamp(lower) if lower else None)
     assert hi == (pd.Timestamp(upper) if upper else None)
 
 
 def test_bounds_reject_reversed_and_bad_dates() -> None:
-    """Bounds reject reversed and bad dates."""
+    """This function checks that the bounds reject reversed and bad dates."""
     with pytest.raises(ValueError, match="after end"):
         query._bounds("2024-02", "2024-01")
     with pytest.raises(ValueError, match="Cannot parse"):
@@ -43,7 +43,7 @@ def test_bounds_reject_reversed_and_bad_dates() -> None:
 
 
 def test_build_where() -> None:
-    """Build where combines codes, dates, text filters and raw SoQL."""
+    """This function checks that _build_where combines codes, dates, text filters and raw SoQL."""
     clause = query._build_where(
         ["067651", "06765T"],
         "2024",
@@ -65,7 +65,7 @@ def test_build_where() -> None:
 
 
 def test_as_list_and_codes() -> None:
-    """As list and codes."""
+    """This function checks _as_list and _codes."""
     assert query._as_list("CRUDE OIL, LIGHT SWEET") == ["CRUDE OIL, LIGHT SWEET"]
     assert query._as_list((" a ", "", "b")) == ["a", "b"]
     assert query._as_list(" ") == []

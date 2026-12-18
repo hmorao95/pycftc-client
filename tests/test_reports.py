@@ -1,16 +1,16 @@
-"""Tests for :mod:`pycftc.reports`: the registry and its resolution."""
+"""This module tests :mod:`pycftc.reports`: the registry and its resolution."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING  # For the type-checking-only import block
 
-import pytest
+import pytest  # For parametrising and raises
 
 from pycftc import (
-    DATASETS,
-    REPORTS,
-    CotClient,
-    reports,
+    DATASETS,  # For the dataset registry
+    REPORTS,  # For the report families
+    CotClient,  # For the client's dataset listing
+    reports,  # For the report helpers
 )
 
 if TYPE_CHECKING:
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 
 def test_datasets_list_the_seven_tables() -> None:
-    """Datasets list the seven tables."""
+    """This function checks that datasets lists the seven tables."""
     table = CotClient.datasets()
     assert list(table["key"]) == list(DATASETS)
     assert set(table["dataset_id"]) == {
@@ -47,12 +47,12 @@ def test_datasets_list_the_seven_tables() -> None:
     ],
 )
 def test_resolve(report: str, *, combined: bool, key: str) -> None:
-    """Resolve family names, keys and ids."""
+    """This function checks that _resolve resolves family names, keys and ids."""
     assert reports._resolve(report, combined=combined).key == key
 
 
 def test_resolve_rejects_unknown() -> None:
-    """Resolve rejects unknown names."""
+    """This function checks that _resolve rejects unknown names."""
     with pytest.raises(ValueError, match="Unknown report 'cot'"):
         reports._resolve("cot")
     with pytest.raises(ValueError, match="Unknown report"):

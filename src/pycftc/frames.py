@@ -1,20 +1,28 @@
-"""Typing Socrata rows into DataFrames and the tidy long shape (no HTTP)."""
+"""This module types Socrata rows into DataFrames and the tidy long shape (no HTTP)."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any  # For type hints
 
-import pandas as pd  # The tabular data type returned throughout.
+import pandas as pd  # For typing and reshaping the DataFrames
 
 # Shared plumbing of the wrappers (logging, retries, frames, CLI).
-from wrapkit.frames import tidy_frame
+from wrapkit.frames import tidy_frame  # For the shared tidy shape
 
-from pycftc.fields import UNITS, Field, parse_field
-from pycftc.reports import CODE_COLUMN, DATE_COLUMN, NAME_COLUMN
+from pycftc.fields import (
+    UNITS,  # For the units
+    Field,  # For the field record
+    parse_field,  # For parsing field names
+)
+from pycftc.reports import (
+    CODE_COLUMN,  # For the market code column
+    DATE_COLUMN,  # For the report date column
+    NAME_COLUMN,  # For the market name column
+)
 
 if TYPE_CHECKING:
     # Imported only for type checking; these names are used purely in annotations.
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Mapping, Sequence  # For argument types
 
 
 # The tidy shape: its dimension columns and the key of a tidy row.
@@ -28,7 +36,7 @@ _TIDY_VALUES = ("value", "unit")
 # --------------------------------------------------------------------------- #
 def _is_date(column: str) -> bool:
     """
-    Tell whether a column holds dates.
+    This function tells whether a column holds dates.
 
     Args:
         column (str): A lower-case column name.
@@ -41,7 +49,7 @@ def _is_date(column: str) -> bool:
 
 def _strip(value: object) -> object:
     """
-    Trim the padding the CFTC leaves on codes (``"067 "``, ``"CBT "``).
+    This function trims the padding the CFTC leaves on codes (``"067 "``, ``"CBT "``).
 
     Args:
         value (object): A cell.
@@ -56,7 +64,7 @@ def _typed(
     rows: Sequence[Mapping[str, Any]], columns: Sequence[str] = ()
 ) -> pd.DataFrame:
     """
-    Build a typed DataFrame from Socrata rows.
+    This function builds a typed DataFrame from Socrata rows.
 
     Keys are lower-cased (the supplemental report answers some in mixed case);
     measure columns (:func:`parse_field`) become float64, the report date and
@@ -89,7 +97,7 @@ def _typed(
 
 def _to_tidy(frame: pd.DataFrame) -> pd.DataFrame:
     """
-    Melt a wide COT frame to the tidy long shape.
+    This function melts a wide COT frame to the tidy long shape.
 
     One row per report date, market and measure column: ``date``,
     ``market_code``, ``market``, ``measure``, ``category``, ``side``,

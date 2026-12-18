@@ -1,15 +1,15 @@
 """
-The registry of the Commitments of Traders tables on the CFTC Public Reporting Environment (no HTTP).
+This module holds the registry of the Commitments of Traders tables on the CFTC Public Reporting Environment (no HTTP).
 
 :data:`DATASETS` describes the seven tables (four report families, futures
 only or futures and options combined); :data:`DATE_COLUMN`,
 :data:`CODE_COLUMN` and :data:`NAME_COLUMN` name the columns they share.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import re  # Parses field names and recognises Socrata dataset ids.
-from dataclasses import dataclass  # Builds the immutable value types.
+import re  # For recognising Socrata dataset ids
+from dataclasses import dataclass  # For the immutable Dataset record
 
 #: The report date (the Tuesday the positions are as of).
 DATE_COLUMN = "report_date_as_yyyy_mm_dd"
@@ -31,7 +31,7 @@ _DATASET_ID = re.compile(r"^[a-z0-9]{4}-[a-z0-9]{4}$")
 @dataclass(frozen=True)
 class Dataset:
     """
-    Describe one COT report table on the Public Reporting Environment.
+    This class describes one COT report table on the Public Reporting Environment.
 
     Attributes:
         key (str): Short name used throughout the package
@@ -134,7 +134,7 @@ _BY_ID: dict[str, Dataset] = {d.dataset_id: d for d in _DATASET_LIST}
 
 def _resolve(report: str, *, combined: bool = False) -> Dataset:
     """
-    Turn a report name, table key or Socrata id into its :class:`Dataset`.
+    This function turns a report name, table key or Socrata id into its :class:`Dataset`.
 
     Args:
         report (str): A family of :data:`REPORTS`, a key of :data:`DATASETS`
@@ -165,7 +165,7 @@ def _resolve(report: str, *, combined: bool = False) -> Dataset:
 
 def _dataset_id(dataset: str) -> str:
     """
-    Turn a table key or any Socrata id on the portal into the id.
+    This function turns a table key or any Socrata id on the portal into the id.
 
     Args:
         dataset (str): A key of :data:`DATASETS` or a Socrata id.

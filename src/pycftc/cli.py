@@ -1,5 +1,5 @@
 """
-Command-line interface: the ``pycftc-client`` console script and ``python -m pycftc``.
+This module provides the command-line interface: the ``pycftc-client`` console script and ``python -m pycftc``.
 
 A small :class:`_Cli` facade over :class:`~pycftc.client.CotClient` that
 `python-fire <https://github.com/google/python-fire>`_ turns into subcommands.
@@ -12,28 +12,37 @@ Command line:
     pycftc-client update-csv grains.csv disaggregated --group agriculture --tidy
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import io  # Reconfigures redirected output to UTF-8.
-import re  # Parses field names and recognises Socrata dataset ids.
-import sys  # The standard streams.
-from pathlib import Path  # Cross-platform paths for the outputs.
-from typing import TYPE_CHECKING, Any
+import io  # For rewrapping redirected output as UTF-8
+import re  # For splitting multi-value arguments
+import sys  # For the standard streams
+from pathlib import Path  # For the update_csv output path
+from typing import TYPE_CHECKING, Any  # For type hints
 
-import requests  # HTTP client for the Socrata API.
+import requests  # For catching request errors to report them cleanly
 
 # Shared plumbing of the wrappers (logging, retries, frames, CLI).
-from wrapkit.cli import as_text, resolve_out, run, set_parse_fns
-from wrapkit.io import write_frame
-from wrapkit.log import configure_logging
+from wrapkit.cli import (
+    as_text,  # For the parser that keeps arguments as text
+    resolve_out,  # For routing bare output filenames into outputs/
+    run,  # For running Fire with clean error reporting
+    set_parse_fns,  # For attaching the parsers to the commands
+)
+from wrapkit.io import write_frame  # For writing a result to a file
+from wrapkit.log import configure_logging  # For the CLI's console and log-file handlers
 
-from pycftc.client import CotClient, _log
-from pycftc.fields import parse_field
-from pycftc.incremental import _last_date
-from pycftc.reports import CODE_COLUMN, DATE_COLUMN, NAME_COLUMN
+from pycftc.client import CotClient, _log  # For the default client and its logger
+from pycftc.fields import parse_field  # For picking the main columns by field name
+from pycftc.incremental import _last_date  # For the last stored report date
+from pycftc.reports import (
+    CODE_COLUMN,  # For the market code column
+    DATE_COLUMN,  # For the report date column
+    NAME_COLUMN,  # For the market name column
+)
 
 if TYPE_CHECKING:
-    import pandas as pd
+    import pandas as pd  # For the DataFrame type
 
 
 # Marks the handlers the CLI installs, so reconfiguring replaces them.
@@ -42,7 +51,7 @@ _CLI_HANDLER_FLAG = "_pycftc_cli_handler"
 
 def _main_columns(frame: pd.DataFrame) -> list[str]:
     """
-    Pick the columns the CLI prints for a wide frame.
+    This function picks the columns the CLI prints for a wide frame.
 
     Args:
         frame (pd.DataFrame): A wide COT frame.
@@ -86,7 +95,7 @@ _RAW_TEXT_ARGS = (
 
 def _split(value: str | None, seps: str = ";") -> list[str] | None:
     """
-    Split a CLI multi-value argument.
+    This function splits a CLI multi-value argument.
 
     Args:
         value (str | None): The raw argument.
@@ -103,7 +112,7 @@ def _split(value: str | None, seps: str = ";") -> list[str] | None:
 
 class _Cli:
     """
-    Command-line facade over :class:`CotClient`, exposed through python-fire.
+    This class is the command-line facade over :class:`CotClient`, exposed through python-fire.
 
     Each method becomes a subcommand. Tables are returned as text; with
     ``--out`` the result is written instead (the suffix picks CSV, Excel,
@@ -118,7 +127,7 @@ class _Cli:
 
     def __init__(self, log_level: str = "WARNING", log_file: str | None = None) -> None:
         """
-        Set up CLI logging and a default :class:`CotClient`.
+        This method sets up CLI logging and a default :class:`CotClient`.
 
         Tests replace ``_cot`` with a client fed by a fake API.
 
@@ -140,7 +149,7 @@ class _Cli:
     @staticmethod
     def _show(frame: pd.DataFrame, out: str | None, *, wide: bool = False) -> str:
         """
-        Render a frame as text, or write it to ``out``.
+        This method renders a frame as text, or writes it to ``out``.
 
         Args:
             frame (pd.DataFrame): The result.
@@ -160,7 +169,7 @@ class _Cli:
 
     def datasets(self) -> str:
         """
-        List the COT report tables.
+        This method lists the COT report tables.
 
         Returns:
             str: The table rendered as text.
@@ -179,7 +188,7 @@ class _Cli:
         combined: bool = False,
     ) -> str:
         """
-        List a report's markets.
+        This method lists a report's markets.
 
         Args:
             report (str): Report family, table key or Socrata id.
@@ -207,7 +216,7 @@ class _Cli:
 
     def columns(self, report: str, *, combined: bool = False) -> str:
         """
-        Describe a report's columns.
+        This method describes a report's columns.
 
         Args:
             report (str): Report family, table key or Socrata id.
@@ -236,7 +245,7 @@ class _Cli:
         tidy: bool = False,
     ) -> str:
         """
-        Fetch a report and print it or write it to ``out``.
+        This method fetches a report and prints it or writes it to ``out``.
 
         Args:
             report (str): Report family, table key or Socrata id.
@@ -287,7 +296,7 @@ class _Cli:
         tidy: bool = False,
     ) -> str:
         """
-        The legacy report: commercial and non-commercial traders.
+        This method fetches the legacy report: commercial and non-commercial traders.
 
         Args:
             markets (str | None): Market codes, separated by ``,`` or ``;``.
@@ -322,7 +331,7 @@ class _Cli:
         tidy: bool = False,
     ) -> str:
         """
-        The disaggregated report: producers, swap dealers, managed money.
+        This method fetches the disaggregated report: producers, swap dealers, managed money.
 
         Args:
             markets (str | None): Market codes, separated by ``,`` or ``;``.
@@ -356,7 +365,7 @@ class _Cli:
         tidy: bool = False,
     ) -> str:
         """
-        The Traders in Financial Futures report.
+        This method fetches the Traders in Financial Futures report.
 
         Args:
             markets (str | None): Market codes, separated by ``,`` or ``;``.
@@ -388,7 +397,7 @@ class _Cli:
         tidy: bool = False,
     ) -> str:
         """
-        The supplemental (commodity index traders) report.
+        This method fetches the supplemental (commodity index traders) report.
 
         Args:
             markets (str | None): Market codes, separated by ``,`` or ``;``.
@@ -418,7 +427,7 @@ class _Cli:
         out: str | None = None,
     ) -> str:
         """
-        Run a SoQL query against any table on the portal.
+        This method runs a SoQL query against any table on the portal.
 
         Args:
             dataset (str): Table key or Socrata id.
@@ -458,7 +467,7 @@ class _Cli:
         tidy: bool = False,
     ) -> str:
         """
-        Incrementally update a CSV and report the row count.
+        This method incrementally updates a CSV and reports the row count.
 
         Args:
             path (str): CSV to create or update; a bare name goes to ``outputs/``.
@@ -502,7 +511,7 @@ set_parse_fns(_Cli, dict.fromkeys(_RAW_TEXT_ARGS, str))
 
 def main() -> None:
     """
-    Run the Fire-generated command-line interface.
+    This function runs the Fire-generated command-line interface.
 
     An expected error (unknown report, bad date, a search without a match,
     HTTP failure) prints a concise ``Error: ...`` message on stderr and exits
@@ -519,7 +528,7 @@ def main() -> None:
 
 def _utf8_pipes() -> None:
     """
-    Write UTF-8 to stdout and stderr when they are pipes or files.
+    This function writes UTF-8 to stdout and stderr when they are pipes or files.
 
     On Windows, Python writes to a pipe or a file in the ANSI code page
     (cp1252), so text outside it piped to another program or redirected to a
@@ -535,7 +544,7 @@ def _utf8_pipes() -> None:
 
 def cli() -> None:
     """
-    Run the ``pycftc-client`` console script (and ``python -m pycftc``).
+    This function runs the ``pycftc-client`` console script (and ``python -m pycftc``).
 
     The console-script wrapper passes the entry point's return value to
     ``sys.exit``; this returns ``None``, so a successful command exits 0
