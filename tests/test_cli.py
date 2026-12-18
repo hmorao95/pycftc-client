@@ -1,26 +1,26 @@
-"""Tests for :mod:`pycftc.cli`: the Fire commands and the entry point."""
+"""This module tests :mod:`pycftc.cli`: the Fire commands and the entry point."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import json
-import sys
-from pathlib import Path
-from typing import TYPE_CHECKING, Any
+import json  # For reading the printed JSON
+import sys  # For the command-line arguments and streams
+from pathlib import Path  # For the temporary output paths
+from typing import TYPE_CHECKING, Any  # For type hints
 
-import fire
-import pandas as pd
-import pytest
+import fire  # For driving the CLI facade
+import pandas as pd  # For building the test frames
+import pytest  # For parametrising and raises
 
-from pycftc import CODE_COLUMN, DATE_COLUMN, NAME_COLUMN
-from pycftc import cli as cli_module
-from tests.fakes import FakeSocrata
+from pycftc import CODE_COLUMN, DATE_COLUMN, NAME_COLUMN  # For the column names
+from pycftc import cli as cli_module  # For the CLI facade and entry points
+from tests.fakes import FakeSocrata  # For the fake Socrata service
 
 if TYPE_CHECKING:
     pass
 
 
 def test_cli_browsing(cli: Any) -> None:
-    """Cli browsing."""
+    """This function checks the CLI's browsing commands."""
     assert "kh3c-gbw2" in fire.Fire(cli, command=["datasets"])
     listing = fire.Fire(cli, command=["markets", "--search", "brent;corn"])
     assert "06765T" in listing
@@ -32,7 +32,7 @@ def test_cli_browsing(cli: Any) -> None:
 
 
 def test_cli_get_data_and_out(cli: Any, tmp_path: Path, fake: FakeSocrata) -> None:
-    """Cli get data and out."""
+    """This function checks the CLI's get-data command and its ``--out`` option."""
     text = fire.Fire(
         cli,
         command=[
@@ -75,14 +75,14 @@ def test_cli_get_data_and_out(cli: Any, tmp_path: Path, fake: FakeSocrata) -> No
 def test_cli_report_commands(
     cli: Any, fake: FakeSocrata, command: list[str], dataset_id: str, where: str
 ) -> None:
-    """Cli report commands."""
+    """This function checks the CLI's report commands."""
     fire.Fire(cli, command=[*command, "--out", "x.csv"])
     assert fake.wheres() == [where]
     assert f"resource/{dataset_id}.json" in [p for p, _ in fake.calls]
 
 
 def test_cli_query(cli: Any, fake: FakeSocrata) -> None:
-    """Cli query."""
+    """This function checks the CLI's query command."""
     text = fire.Fire(
         cli,
         command=[
@@ -99,7 +99,7 @@ def test_cli_query(cli: Any, fake: FakeSocrata) -> None:
 
 
 def test_cli_update_csv(cli: Any, tmp_path: Path, fake: FakeSocrata) -> None:
-    """Cli update csv."""
+    """This function checks the CLI's update-csv command."""
     command = [
         "update-csv",
         "wti.csv",
@@ -126,7 +126,7 @@ def test_cli_update_csv(cli: Any, tmp_path: Path, fake: FakeSocrata) -> None:
 def test_cli_update_csv_start_applies_to_header_only_file(
     cli: Any, tmp_path: Path, fake: FakeSocrata, *, tidy: bool
 ) -> None:
-    """A CSV holding only a header is a first run, so ``--start`` applies."""
+    """This function checks that a CSV holding only a header is a first run, so ``--start`` applies."""
     out = tmp_path / "outputs"
     out.mkdir()
     column = "date" if tidy else DATE_COLUMN
@@ -141,7 +141,7 @@ def test_cli_update_csv_start_applies_to_header_only_file(
 
 
 def test_split() -> None:
-    """Split."""
+    """This function checks the splitting of multi-value arguments."""
     assert cli_module._split(None) is None
     assert cli_module._split("a; b;;") == ["a", "b"]
     assert cli_module._split("067651,023651;06765T", ",;") == [
@@ -154,7 +154,7 @@ def test_split() -> None:
 def test_main_turns_errors_into_exit_code(
     cli: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Main turns errors into exit code."""
+    """This function checks that main turns errors into an exit code."""
     monkeypatch.setattr(sys, "argv", ["pycftc-client", "get-data", "nope"])
     with pytest.raises(SystemExit) as excinfo:
         cli_module.main()
@@ -165,7 +165,7 @@ def test_main_turns_errors_into_exit_code(
 def test_main_runs_and_logs_to_file(
     cli: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Main runs and logs to file."""
+    """This function checks that main runs and logs to a file."""
     monkeypatch.setattr(
         sys,
         "argv",
@@ -177,7 +177,7 @@ def test_main_runs_and_logs_to_file(
 
 
 def test_main_columns() -> None:
-    """Main columns."""
+    """This function checks the main columns the CLI prints."""
     frame = pd.DataFrame(
         columns=[
             DATE_COLUMN,
@@ -197,7 +197,7 @@ def test_main_columns() -> None:
 
 
 def test_cli_entry_point_returns_none(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``cli()`` sets UTF-8 pipes, runs ``main()`` and returns None (exit 0)."""
+    """This function checks that ``cli()`` sets UTF-8 pipes, runs ``main()`` and returns None (exit 0)."""
     calls: list[str] = []
     monkeypatch.setattr(cli_module, "_utf8_pipes", lambda: calls.append("pipes"))
     monkeypatch.setattr(cli_module, "main", lambda: calls.append("main"))
@@ -206,10 +206,10 @@ def test_cli_entry_point_returns_none(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_utf8_pipes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Redirected streams are switched to UTF-8; a console is left alone."""
+    """This function checks that redirected streams are switched to UTF-8; a console is left alone."""
 
     class Stream:
-        """A stand-in for a text stream."""
+        """This class is a stand-in for a text stream."""
 
         def __init__(self, *, tty: bool) -> None:
             self.tty = tty

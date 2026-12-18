@@ -1,10 +1,10 @@
-"""Reading the CFTC's field names into measure, trader category, side and crop year (no HTTP)."""
+"""This module reads the CFTC's field names into measure, trader category, side and crop year (no HTTP)."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import functools  # Memoises the field-name parser.
-import re  # Parses field names and recognises Socrata dataset ids.
-from typing import NamedTuple
+import functools  # For memoising the field-name parser
+import re  # For parsing field names
+from typing import NamedTuple  # For the Field record
 
 
 # --------------------------------------------------------------------------- #
@@ -12,7 +12,7 @@ from typing import NamedTuple
 # --------------------------------------------------------------------------- #
 class Field(NamedTuple):
     """
-    What one numeric COT column measures, decoded from its field name.
+    This class says what one numeric COT column measures, decoded from its field name.
 
     Attributes:
         measure (str): ``positions`` (contracts held), ``change`` (change in
@@ -120,7 +120,7 @@ _CONCENTRATION = re.compile(
 
 def _normalise(name: str) -> str:
     """
-    Undo the spelling slips in the CFTC's field names.
+    This function undoes the spelling slips in the CFTC's field names.
 
     Args:
         name (str): A lower-case field name without its crop suffix.
@@ -136,7 +136,7 @@ def _normalise(name: str) -> str:
 
 def _split_crop(name: str) -> tuple[str, str]:
     """
-    Split the crop-year suffix off a field name.
+    This function splits the crop-year suffix off a field name.
 
     Args:
         name (str): A lower-case field name, ``_nocit`` already removed.
@@ -155,7 +155,7 @@ def _split_crop(name: str) -> tuple[str, str]:
 @functools.cache
 def parse_field(name: str) -> Field | None:
     """
-    Decode a numeric COT column name into what it measures.
+    This function decodes a numeric COT column name into what it measures.
 
     The CFTC's field names are irregular: ``swap__positions_short_all``,
     ``noncomm_postions_spread_all``, ``change_in_noncomm_spead_all``, crop

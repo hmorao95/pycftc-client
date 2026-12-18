@@ -1,18 +1,18 @@
-"""Tests for :mod:`pycftc` itself: the version and the public names."""
+"""This module tests :mod:`pycftc` itself: the version and the public names."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from pathlib import Path
-from typing import TYPE_CHECKING
+from pathlib import Path  # For the repository files
+from typing import TYPE_CHECKING  # For the type-checking-only import block
 
-import pycftc
+import pycftc  # For the version and the public names
 
 if TYPE_CHECKING:
     pass
 
 
 def test_version_matches_citation() -> None:
-    """The version in pyproject.toml and CITATION.cff agree."""
+    """This function checks that the version in pyproject.toml and CITATION.cff agree."""
     root = Path(__file__).resolve().parents[1]
     pyproject = (root / "pyproject.toml").read_text("utf-8")
     citation = (root / "CITATION.cff").read_text("utf-8")
@@ -21,14 +21,14 @@ def test_version_matches_citation() -> None:
 
 
 def test_package_version() -> None:
-    """``pycftc.__version__`` is the version in pyproject.toml."""
+    """This function checks that ``pycftc.__version__`` is the version in pyproject.toml."""
     root = Path(__file__).resolve().parents[1]
     pyproject = (root / "pyproject.toml").read_text("utf-8")
     assert pycftc.__version__ == pyproject.split('version = "', 1)[1].split('"', 1)[0]
 
 
 def test_public_names() -> None:
-    """Every exported name is importable from the package."""
+    """This function checks that every exported name is importable from the package."""
     assert sorted(pycftc.__all__) == [
         "BASE_URL",
         "CODE_COLUMN",

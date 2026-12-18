@@ -1,8 +1,8 @@
-"""Sphinx configuration for the pycftc-client documentation site."""
+"""This module configures Sphinx for the pycftc-client documentation site."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from importlib import metadata
+from importlib import metadata  # For the installed package version
 
 project = "pycftc-client"
 author = "Hugo Morão"

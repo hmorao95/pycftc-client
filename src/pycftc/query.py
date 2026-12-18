@@ -1,21 +1,24 @@
-"""Building SoQL queries: filters, date bounds and the ``$where`` clause (no HTTP)."""
+"""This module builds SoQL queries: filters, date bounds and the ``$where`` clause (no HTTP)."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from collections.abc import Iterable  # Tells one filter value from several.
-from typing import TYPE_CHECKING
+from collections.abc import Iterable  # For telling one filter value from several
+from typing import TYPE_CHECKING  # For imports needed only by the type checker
 
-import pandas as pd  # The tabular data type returned throughout.
+import pandas as pd  # For the period bound timestamps
 
 # Shared plumbing of the wrappers (logging, retries, frames, CLI).
-from wrapkit.frames import period_end, period_start
+from wrapkit.frames import period_end, period_start  # For the period bounds of a date
 
-from pycftc.reports import CODE_COLUMN, DATE_COLUMN
+from pycftc.reports import (
+    CODE_COLUMN,  # For the market code column
+    DATE_COLUMN,  # For the report date column
+)
 
 if TYPE_CHECKING:
     # Imported only for type checking; these names are used purely in annotations.
-    import datetime as dt
-    from collections.abc import Mapping, Sequence
+    import datetime as dt  # For date types
+    from collections.abc import Mapping, Sequence  # For argument types
 
 
 # --------------------------------------------------------------------------- #
@@ -23,7 +26,7 @@ if TYPE_CHECKING:
 # --------------------------------------------------------------------------- #
 def _as_list(values: object) -> list[str]:
     """
-    Normalise a filter value to a list of trimmed strings.
+    This function normalises a filter value to a list of trimmed strings.
 
     A single string is one value (never split: market names such as
     ``"CRUDE OIL, LIGHT SWEET"`` contain commas).
@@ -41,7 +44,7 @@ def _as_list(values: object) -> list[str]:
 
 def _quote(value: str) -> str:
     """
-    Quote a SoQL string literal.
+    This function quotes a SoQL string literal.
 
     Args:
         value (str): The raw value.
@@ -56,7 +59,7 @@ def _bounds(
     start: str | dt.date | None, end: str | dt.date | None
 ) -> tuple[pd.Timestamp | None, pd.Timestamp | None]:
     """
-    Turn inclusive period bounds into a half-open timestamp range.
+    This function turns inclusive period bounds into a half-open timestamp range.
 
     A bound is a period: ``2024``, ``2024-Q2``, ``2024-06`` or a day. ``start``
     is the period's first instant; ``end`` covers its whole period, so the
@@ -89,7 +92,7 @@ def _bounds(
 
 def _in_clause(column: str, values: Sequence[str], *, ignore_case: bool) -> str:
     """
-    Build a SoQL ``IN`` condition.
+    This function builds a SoQL ``IN`` condition.
 
     Args:
         column (str): The column.
@@ -113,7 +116,7 @@ def _build_where(
     where: str | None,
 ) -> str | None:
     """
-    Combine market codes, date bounds, text filters and raw SoQL into ``$where``.
+    This function combines market codes, date bounds, text filters and raw SoQL into ``$where``.
 
     Args:
         codes (Sequence[str] | None): Market codes, or ``None`` for all.
@@ -144,7 +147,7 @@ def _build_where(
 
 def _codes(values: object) -> list[str]:
     """
-    Normalise market codes (``"067651"``, ``"06765t"``) to upper case.
+    This function normalises market codes (``"067651"``, ``"06765t"``) to upper case.
 
     Args:
         values (object): One code or several.

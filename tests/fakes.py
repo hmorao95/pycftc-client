@@ -1,25 +1,25 @@
 """
-Fakes shared by the tests: an in-memory Socrata service and a fake HTTP session.
+This module provides fakes shared by the tests: an in-memory Socrata service and a fake HTTP session.
 
 The fake service answers with metadata, rows and market listings trimmed from
 live answers of the CFTC Public Reporting Environment (``tests/fixtures``).
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import copy
-import json
-import re
-from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+import copy  # For fresh copies of the fixtures
+import json  # For reading and serving the fixtures
+import re  # For parsing the SoQL filters
+from pathlib import Path  # For the fixture directory
+from typing import TYPE_CHECKING, Any, cast  # For type hints and casts
 
-import requests
+import requests  # For the session type in casts
 
 from pycftc import (
-    DATASETS,
-    REPORTS,
-    CotClient,
-    reports,
+    DATASETS,  # For the dataset registry
+    REPORTS,  # For the report families
+    CotClient,  # For the client the fakes build
+    reports,  # For resolving a report name
 )
 
 if TYPE_CHECKING:
@@ -30,7 +30,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 
 def _load(name: str) -> Any:
-    """Read one fixture."""
+    """This function reads one fixture."""
     return json.loads((FIXTURES / name).read_text("utf-8"))
 
 
@@ -57,7 +57,7 @@ _UNTIL = re.compile(r"report_date_as_yyyy_mm_dd < '([^']+)'")
 
 
 def _matches(row: dict[str, Any], where: str) -> bool:
-    """Apply the market-code and date parts of a ``$where`` clause to a row."""
+    """This function applies the market-code and date parts of a ``$where`` clause to a row."""
     date = row["report_date_as_yyyy_mm_dd"][:19]
     if (m := _CODES.search(where)) and row[
         "cftc_contract_market_code"
@@ -69,21 +69,21 @@ def _matches(row: dict[str, Any], where: str) -> bool:
 
 
 class FakeSocrata:
-    """An in-memory stand-in for the Public Reporting Environment."""
+    """This class is an in-memory stand-in for the Public Reporting Environment."""
 
     def __init__(self) -> None:
-        """Set up the fake."""
+        """This method sets up the fake."""
         self.rows: dict[str, Any] = {k: _load(v) for k, v in _ROW_FILES.items()}
         self.rows["yw9f-hn96"] = []
         self.markets: list[dict[str, Any]] = _load("markets_disaggregated.json")
         self.calls: list[tuple[str, dict[str, str]]] = []
 
     def wheres(self) -> list[str]:
-        """The ``$where`` clauses of the data requests so far."""
+        """This method returns the ``$where`` clauses of the data requests so far."""
         return [p["$where"] for path, p in self.calls if "$where" in p]
 
     def data_calls(self) -> list[dict[str, str]]:
-        """The parameters of the row (not grouped) requests so far."""
+        """This method returns the parameters of the row (not grouped) requests so far."""
         return [
             p
             for path, p in self.calls
@@ -91,7 +91,7 @@ class FakeSocrata:
         ]
 
     def request(self, path: str, params: Any = ()) -> Any:
-        """Answer one request like the portal would."""
+        """This method answers one request like the portal would."""
         query = dict(params)
         self.calls.append((path, query))
         if path.startswith("api/views/"):
@@ -108,10 +108,10 @@ class FakeSocrata:
 
 
 class FakeResponse:
-    """A minimal stand-in for :class:`requests.Response`."""
+    """This class is a minimal stand-in for :class:`requests.Response`."""
 
     def __init__(self, status: int, body: Any = None, text: str = "") -> None:
-        """Set up the fake."""
+        """This method sets up the fake."""
         self.status_code = status
         self._body = body
         self.text = text if body is None else json.dumps(body)
@@ -119,7 +119,7 @@ class FakeResponse:
         self.headers: dict[str, str] = {}
 
     def json(self) -> Any:
-        """Return the decoded body, or fail like a non-JSON answer."""
+        """This method returns the decoded body, or fails like a non-JSON answer."""
         if self._body is None:
             msg = "not JSON"
             raise ValueError(msg)
@@ -127,22 +127,22 @@ class FakeResponse:
 
 
 class FakeSession:
-    """Answers GETs from a queue of responses and records the calls."""
+    """This class answers GETs from a queue of responses and records the calls."""
 
     def __init__(self, *responses: FakeResponse) -> None:
-        """Set up the fake."""
+        """This method sets up the fake."""
         self.responses = list(responses)
         self.calls: list[dict[str, Any]] = []
         self.headers: dict[str, str] = {}
 
     def get(self, url: str, **kwargs: Any) -> FakeResponse:
-        """Return the next queued response."""
+        """This method returns the next queued response."""
         self.calls.append({"url": url, **kwargs})
         return self.responses.pop(0)
 
 
 def _session_client(session: FakeSession, **kwargs: Any) -> CotClient:
-    """Build a client on a fake session, throttled at the portal's limit."""
+    """This function builds a client on a fake session, throttled at the portal's limit."""
     return CotClient(
         requests_per_second=None,
         session=cast("requests.Session", session),

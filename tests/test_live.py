@@ -1,15 +1,15 @@
-"""One live smoke test (opt in with ``-m live``)."""
+"""This module holds one live smoke test (opt in with ``-m live``)."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING  # For the type-checking-only import block
 
-import pytest
+import pytest  # For the live marker
 
 from pycftc import (
-    CODE_COLUMN,
-    NAME_COLUMN,
-    CotClient,
+    CODE_COLUMN,  # For the market code column
+    NAME_COLUMN,  # For the market name column
+    CotClient,  # For the live client
 )
 
 if TYPE_CHECKING:
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 @pytest.mark.live
 def test_live_wti_and_corn() -> None:
-    """Live WTI and corn positioning across the 2022 WTI rename."""
+    """This function checks live WTI and corn positioning across the 2022 WTI rename."""
     cot = CotClient()
     wti = cot.disaggregated(search="WTI-PHYSICAL", start="2022-01", end="2022-03")
     assert set(wti[CODE_COLUMN]) == {"067651"}

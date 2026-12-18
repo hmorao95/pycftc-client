@@ -1,20 +1,20 @@
-"""Incremental CSV updates: the last stored date and the compared columns (no HTTP)."""
+"""This module handles incremental CSV updates: the last stored date and the compared columns (no HTTP)."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING  # For imports needed only by the type checker
 
-import pandas as pd  # The tabular data type returned throughout.
+import pandas as pd  # For reading the stored CSV's dates
 
 if TYPE_CHECKING:
     # Imported only for type checking; these names are used purely in annotations.
-    from collections.abc import Sequence
-    from pathlib import Path
+    from collections.abc import Sequence  # For the column list type
+    from pathlib import Path  # For the CSV path type
 
 
 def _last_date(path: Path, column: str) -> pd.Timestamp | None:
     """
-    Return the latest date stored in a CSV, if any.
+    This function returns the latest date stored in a CSV, if any.
 
     Args:
         path (Path): The CSV.
@@ -43,7 +43,7 @@ def _last_date(path: Path, column: str) -> pd.Timestamp | None:
 
 def _numeric(values: Sequence[str]) -> list[str]:
     """
-    Return the value columns to parse as numbers when reading a stored CSV.
+    This function returns the value columns to parse as numbers when reading a stored CSV.
 
     Args:
         values (Sequence[str]): The compared value columns.

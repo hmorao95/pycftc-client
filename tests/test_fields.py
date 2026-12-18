@@ -1,18 +1,18 @@
-"""Tests for :mod:`pycftc.fields`: field names."""
+"""This module tests :mod:`pycftc.fields`: field names."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING  # For the type-checking-only import block
 
-import pytest
+import pytest  # For parametrising
 
 from pycftc import (
-    REPORTS,
-    UNITS,
-    Field,
-    parse_field,
+    REPORTS,  # For the report families
+    UNITS,  # For the units
+    Field,  # For the field record
+    parse_field,  # For parsing field names
 )
-from tests.fakes import _META_BY_FAMILY
+from tests.fakes import _META_BY_FAMILY  # For the metadata of each report family
 
 if TYPE_CHECKING:
     pass
@@ -70,14 +70,14 @@ if TYPE_CHECKING:
     ],
 )
 def test_parse_field(name: str, expected: tuple[str, ...] | None) -> None:
-    """Parse field names, including the CFTC's misspellings and traps."""
+    """This function checks the parsing of field names, including the CFTC's misspellings and traps."""
     assert parse_field(name) == (Field(*expected) if expected else None)
 
 
 @pytest.mark.parametrize("family", REPORTS)
 def test_parse_field_agrees_with_the_cftc_titles(family: str) -> None:
     """
-    Every numeric column parses, and its field name means what its title says.
+    This function checks that every numeric column parses, and its field name means what its title says.
 
     The portal's column titles (``Prod_Merc_Positions_Long_Old``) always spell
     out the crop year, while the field names lose it (``_1``) or, for one
@@ -96,7 +96,7 @@ def test_parse_field_agrees_with_the_cftc_titles(family: str) -> None:
 
 
 def test_field_vocabulary_by_family() -> None:
-    """Each family has its own trader categories."""
+    """This function checks that each family has its own trader categories."""
 
     def categories(family: str) -> set[str]:
         cols = _META_BY_FAMILY[family]["columns"]
