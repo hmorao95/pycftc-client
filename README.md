@@ -1,6 +1,10 @@
 # pycftc-client
+*This project is independent and not affiliated with or endorsed by the U.S. Commodity Futures Trading Commission (CFTC).*
+*It was built to make research data extraction from the U.S. Commodity Futures Trading Commission (CFTC) less burdensome and more reproducible: every request is rate-limited, logged and recorded with its provenance.*
 
 [![PyPI](https://img.shields.io/pypi/v/pycftc-client.svg)](https://pypi.org/project/pycftc-client/)
+[![Downloads](https://static.pepy.tech/badge/pycftc-client/month)](https://pepy.tech/projects/pycftc-client)
+[![GitHub release](https://img.shields.io/github/v/release/hmorao95/pycftc-client)](https://github.com/hmorao95/pycftc-client/releases)
 [![CI](https://github.com/hmorao95/pycftc-client/actions/workflows/ci.yml/badge.svg)](https://github.com/hmorao95/pycftc-client/actions/workflows/ci.yml)
 [![Docs](https://github.com/hmorao95/pycftc-client/actions/workflows/docs.yml/badge.svg)](https://github.com/hmorao95/pycftc-client/actions/workflows/docs.yml)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
