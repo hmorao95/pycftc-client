@@ -264,7 +264,7 @@ class CotClient(BaseClient):
 
         Raises:
             RuntimeError: If the portal answers with an HTTP error.
-        """  # ruff: ignore[docstring-extraneous-exception] - raised by _check
+        """  # ruff: ignore[extraneous-docstring-exception] - raised by _check
         return self._send("GET", path, params=list(params)).json()
 
     def _rows(
