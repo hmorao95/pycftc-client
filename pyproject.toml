@@ -216,6 +216,7 @@ strict = true
 # mypy and ty
 # --------------------------------------------------------------------------- #
 [tool.mypy]
+python_version = "3.12"
 files = ["src", "tests"]
 pretty = true
 strict = true
