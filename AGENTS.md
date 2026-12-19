@@ -241,6 +241,6 @@ redistributing is committed or shipped in the package.
 - Publishing: a published GitHub release runs
   `.github/workflows/publish.yml` (`uv build` + `uv publish` via PyPI Trusted
   Publishing, no token), after checking that the tag, `pyproject.toml`,
-  `CITATION.cff` and `__version__` agree. It can also be run by hand. The PyPI
+  `CITATION.cff` and `__version__` agree. It has no manual trigger. The PyPI
   distribution is `pycftc-client`; wrapkit comes from PyPI. A Trusted Publisher and the
   `pypi` environment must exist before the first release.
