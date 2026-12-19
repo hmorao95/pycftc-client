@@ -583,13 +583,28 @@ def test_every_page_and_retry_waits(
     assert len(waits) == 3
     # The first request goes at once; the second page waits a full second
     # for the limit, then the 503 backs off one second, which already spaces
-    # the retry by the limit (the clock moves on by each sleep only).
-    assert throttle_sleeps == [1.0, 1.0]
+    # the retry by the limit (the clock moves on by each sleep only). The fake
+    # clock adds each sleep to the real start time, so rounding can leave the
+    # retry a leftover wait of a few femtoseconds: only real waits count.
+    assert _real_waits(throttle_sleeps) == [1.0, 1.0]
     # A second client shares the budget: its first request waits too.
     other = _session_client(FakeSession(FakeResponse(200, [])))
     throttle_sleeps.clear()
     other._request("resource/x.json")
-    assert throttle_sleeps == [1.0]
+    assert _real_waits(throttle_sleeps) == [1.0]
+
+
+def _real_waits(sleeps: list[float]) -> list[float]:
+    """
+    This function drops the rounding leftovers from recorded sleeps.
+
+    Args:
+        sleeps (list[float]): The recorded sleeps, in seconds.
+
+    Returns:
+        list[float]: The sleeps of a microsecond or more.
+    """
+    return [seconds for seconds in sleeps if seconds >= 1e-6]
 
 
 # --------------------------------------------------------------------------- #
