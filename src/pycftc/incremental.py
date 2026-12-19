@@ -1,4 +1,4 @@
-"""This module handles incremental CSV updates: the last stored date and the compared columns (no HTTP)."""
+"""This module handles incremental CSV updates: the last stored date, header-only files and the compared columns (no HTTP)."""
 
 from __future__ import annotations  # For postponed evaluation of annotations
 
@@ -39,6 +39,22 @@ def _last_date(path: Path, column: str) -> pd.Timestamp | None:
     if dates.empty:
         return None
     return pd.to_datetime(dates, format="ISO8601").max()
+
+
+def _holds_no_rows(path: Path) -> bool:
+    """
+    This function tells whether a stored CSV exists but holds no rows (only its header).
+
+    Args:
+        path (Path): The CSV.
+
+    Returns:
+        bool: ``True`` for a non-empty file without rows; ``False`` for a
+        missing or zero-byte file and for one with rows.
+    """
+    if not path.exists() or not path.stat().st_size:
+        return False
+    return pd.read_csv(path, nrows=1, dtype=str).empty
 
 
 def _numeric(values: Sequence[str]) -> list[str]:
