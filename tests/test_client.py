@@ -18,6 +18,7 @@ import pandas as pd  # For reading back the written files
 import polars as pl  # For the polars frame type
 import pytest  # For fixtures, monkeypatching and raises
 import requests  # For the session type
+from wrapkit.incremental import SchemaChangeError  # For the column-change error
 
 from pycftc import (
     CODE_COLUMN,  # For the market code column
@@ -686,6 +687,31 @@ def test_update_csv_shape_mismatch(client: CotClient, tmp_path: Path) -> None:
     client.update_csv(path, "legacy")
     with pytest.raises(ValueError, match="no 'date' column; is it a tidy extract"):
         client.update_csv(path, "legacy", tidy=True)
+
+
+def test_update_csv_empty_answer_keeps_file(
+    client: CotClient, fake: FakeSocrata, tmp_path: Path
+) -> None:
+    """This function checks that an answer without rows leaves a stored file as it is."""
+    path = tmp_path / "x.csv"
+    client.update_csv(path, "disaggregated", start="2026")
+    written = path.read_bytes()
+    assert b"\r\n" not in written
+    fake.rows["72hh-3qpy"] = []
+    assert client.update_csv(path, "disaggregated").empty
+    assert path.read_bytes() == written
+
+
+def test_update_csv_refuses_other_columns(client: CotClient, tmp_path: Path) -> None:
+    """This function checks that a stored file with other columns raises and is left as it is."""
+    path = tmp_path / "x.csv"
+    client.update_csv(path, "legacy")
+    stored = pd.read_csv(path, dtype=str)
+    stored.drop(columns=stored.columns[-1]).to_csv(path, index=False)
+    written = path.read_bytes()
+    with pytest.raises(SchemaChangeError, match="add"):
+        client.update_csv(path, "legacy")
+    assert path.read_bytes() == written
 
 
 def test_update_csv_empty_files(client: CotClient, tmp_path: Path) -> None:

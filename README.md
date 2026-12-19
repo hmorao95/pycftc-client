@@ -228,8 +228,12 @@ first run writes the full extract (from `start`, if given); later runs
 re-fetch from `lookback_days` (28 by default) before the last stored report
 date, upsert on the report date and market code (in the tidy shape also
 measure, category, side and crop) and leave the file untouched when nothing
-changed. It returns only the new or revised rows. Use the same filters on
-every run. `new_observations(existing, report, ...)` returns that delta for a
+changed. It returns only the new or revised rows. The update is wrapkit's
+`update_frame`: the file is sorted by that key (the date last in the tidy
+shape) and has the same bytes on every run. Use the same filters and shape on
+every run: a stored file with other columns raises
+`wrapkit.incremental.SchemaChangeError` instead of mixing rows.
+`new_observations(existing, report, ...)` returns that delta for a
 DataFrame or CSV path without writing anything.
 
 ```python

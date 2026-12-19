@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- `update_csv` now runs on wrapkit's shared update,
+  `wrapkit.incremental.update_frame`, instead of chaining its steps here. What
+  it adds, keeps and returns is unchanged, and so are the look-back window, a
+  header-only file counting as a first run, and the CLI's status line, but:
+  - the first run's file is now sorted by the key (report date and market
+    code; in the tidy shape market code, measure, category, side and crop,
+    then the date), as later runs already were (it used to keep the fetch
+    order);
+  - a stored file with other columns raises
+    `wrapkit.incremental.SchemaChangeError` instead of being merged into a
+    mixed file.
 - Require wrapkit 0.11 (`wrapkit>=0.11,<0.12`). Nothing changes for users of this package: 0.11 adds a shared update engine (`wrapkit.incremental.update_frame`) that a later release may use.
 - Require wrapkit 0.10 (`wrapkit>=0.10,<0.11`). Every answer the client receives is now recorded with its time and hashes, the client can record and replay snapshots, and files written through `wrapkit.io.write_frame` are now the same bytes on every run and OS (CSV with `\n` line endings).
 

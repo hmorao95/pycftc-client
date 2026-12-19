@@ -56,7 +56,11 @@ import pandas as pd  # For the DataFrames the client returns
 from wrapkit.client import BaseClient  # For the shared client base
 from wrapkit.frames import as_polars as _to_polars  # For the polars conversion
 from wrapkit.http import RateLimit, RetryPolicy  # For the request limit and retries
-from wrapkit.incremental import read_existing, select_new, upsert  # For the CSV updates
+from wrapkit.incremental import (
+    read_existing,  # For reading an earlier extract
+    select_new,  # For picking new and revised rows
+    update_frame,  # For the shared CSV update
+)
 from wrapkit.io import write_frame  # For the CSV/Excel/Parquet/JSON writers
 from wrapkit.log import package_logger  # For the package logger
 
@@ -72,6 +76,7 @@ from pycftc.frames import (
     _typed,  # For typing the columns
 )
 from pycftc.incremental import (
+    _holds_no_rows,  # For telling a header-only CSV
     _last_date,  # For the last stored date
     _numeric,  # For the numeric columns
 )
@@ -1224,7 +1229,11 @@ class CotClient(BaseClient):
         occasionally corrects recent weeks), then upsert on the key (report
         date and market code; in the tidy shape also measure, category, side
         and crop): new rows are appended and changed values overwrite stale
-        ones; stored history is kept. Use the same filters on every run.
+        ones; stored history is kept. Use the same filters on every run. The
+        update is wrapkit's ``update_frame``: rows are sorted by the key
+        (the date last in the tidy shape), the file has the same bytes on
+        every run, and a stored file with other columns raises
+        ``wrapkit.incremental.SchemaChangeError``.
 
         Args:
             path (str | Path): CSV to create or update in place.
@@ -1246,25 +1255,31 @@ class CotClient(BaseClient):
             options["start"] = (last - pd.Timedelta(days=lookback_days)).date()
         fresh = self._fetch(report, options)
         keys, values, _ = self._key_value(fresh, tidy=tidy)
-        prior = read_existing(path, fresh, _numeric(values))
-        if prior.empty:
-            write_frame(fresh, path, "csv")
-            _log.info("Created %s with %d rows", path, len(fresh))
-            return fresh
-        delta = select_new(fresh, prior, keys, values, date_cols=(date_col,))
-        if delta.empty:
-            _log.info("%s is already up to date", path)
-            return delta
-        order = [*keys[1:], date_col] if tidy else keys
-        combined = upsert(prior, fresh, keys, order, date_cols=(date_col,))
-        write_frame(combined, path, "csv")
-        _log.info(
-            "Upserted %d new/revised rows into %s (%d rows total)",
-            len(delta),
+        if _holds_no_rows(path):
+            # A header-only file is a first run, whatever columns it names:
+            # empty it so the update writes the whole extract over it.
+            path.write_bytes(b"")
+        result = update_frame(
             path,
-            len(combined),
+            fresh,
+            keys,
+            [*keys[1:], date_col] if tidy else keys,
+            value_cols=values,
+            number_cols=_numeric(values),
+            date_cols=(date_col,),
         )
-        return delta
+        if result.created:
+            _log.info("Created %s with %d rows", path, result.rows)
+        elif not result.written:
+            _log.info("%s is already up to date", path)
+        else:
+            _log.info(
+                "Upserted %d new/revised rows into %s (%d rows total)",
+                len(result.changes),
+                path,
+                result.rows,
+            )
+        return result.changes
 
 
 def _error_text(resp: requests.Response) -> str:
