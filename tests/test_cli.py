@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any  # For type hints
 import fire  # For driving the CLI facade
 import pandas as pd  # For building the test frames
 import pytest  # For parametrising and raises
+from wrapkit.incremental import SchemaChangeError  # For the refused header-only file
 
 from pycftc import CODE_COLUMN, DATE_COLUMN, NAME_COLUMN  # For the column names
 from pycftc import cli as cli_module  # For the CLI facade and entry points
@@ -126,18 +127,27 @@ def test_cli_update_csv(cli: Any, tmp_path: Path, fake: FakeSocrata) -> None:
 def test_cli_update_csv_start_applies_to_header_only_file(
     cli: Any, tmp_path: Path, fake: FakeSocrata, *, tidy: bool
 ) -> None:
-    """This function checks that a CSV holding only a header is a first run, so ``--start`` applies."""
+    """This function checks that a CSV holding only a header is a first run, so ``--start`` applies, and that its columns are checked."""
     out = tmp_path / "outputs"
     out.mkdir()
     column = "date" if tidy else DATE_COLUMN
-    (out / "wti.csv").write_text(f"{column},{CODE_COLUMN}\n", encoding="utf-8")
-    command = ["update-csv", "wti.csv", "disaggregated", "--markets", "067651"]
-    if tidy:
-        command.append("--tidy")
-    fire.Fire(cli, command=[*command, "--start", "2026-10-27"])
+    tail = ["disaggregated", "--markets", "067651", *(["--tidy"] if tidy else [])]
+    fire.Fire(cli, command=["update-csv", "full.csv", *tail])
+    header = (out / "full.csv").read_text(encoding="utf-8").splitlines()[0]
+    (out / "wti.csv").write_text(header + "\n", encoding="utf-8")
+    fire.Fire(cli, command=["update-csv", "wti.csv", *tail, "--start", "2026-10-27"])
     assert fake.wheres()[-1].endswith(
         "report_date_as_yyyy_mm_dd >= '2026-10-27T00:00:00'"
     )
+    assert not pd.read_csv(out / "wti.csv").empty
+    (out / "other.csv").write_text(f"{column},{CODE_COLUMN}\n", encoding="utf-8")
+    with pytest.raises(SchemaChangeError):
+        fire.Fire(
+            cli, command=["update-csv", "other.csv", *tail, "--start", "2026-10-27"]
+        )
+    assert (out / "other.csv").read_text(
+        encoding="utf-8"
+    ) == f"{column},{CODE_COLUMN}\n"
 
 
 def test_split() -> None:

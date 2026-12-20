@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- Require wrapkit 0.11.2 (`wrapkit>=0.11.2,<0.12`), whose `update_frame`
+  checks the columns of a CSV that holds only a header. `update_csv` no
+  longer empties such a file first: one in the columns the update writes is
+  still a first run (so `--start` applies), but one in other columns now
+  raises `wrapkit.incremental.SchemaChangeError` and is left as it is, like a
+  stored file with rows, instead of being overwritten.
 - `update_csv` now runs on wrapkit's shared update,
   `wrapkit.incremental.update_frame`, instead of chaining its steps here. What
   it adds, keeps and returns is unchanged, and so are the look-back window, a

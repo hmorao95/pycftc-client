@@ -76,7 +76,6 @@ from pycftc.frames import (
     _typed,  # For typing the columns
 )
 from pycftc.incremental import (
-    _holds_no_rows,  # For telling a header-only CSV
     _last_date,  # For the last stored date
     _numeric,  # For the numeric columns
 )
@@ -1255,10 +1254,6 @@ class CotClient(BaseClient):
             options["start"] = (last - pd.Timedelta(days=lookback_days)).date()
         fresh = self._fetch(report, options)
         keys, values, _ = self._key_value(fresh, tidy=tidy)
-        if _holds_no_rows(path):
-            # A header-only file is a first run, whatever columns it names:
-            # empty it so the update writes the whole extract over it.
-            path.write_bytes(b"")
         result = update_frame(
             path,
             fresh,
