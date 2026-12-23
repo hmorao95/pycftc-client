@@ -412,6 +412,31 @@ def test_query_aggregate_without_group_has_no_default_order(
     assert fake.calls[-1][1]["$order"] == ":id"
 
 
+def test_query_distinct_is_ordered_by_its_columns(
+    client: CotClient, fake: FakeSocrata
+) -> None:
+    """This function checks that a distinct select never gets ``:id``, which Socrata refuses (HTTP 500)."""
+    client.query("disaggregated", select="distinct commodity_name", max_rows=1)
+    assert fake.calls[-1][1]["$order"] == "commodity_name"
+    # Its own columns, not the group's, since only those are in the answer.
+    client.query(
+        "disaggregated",
+        select="distinct count(*) as n",
+        group="commodity_name",
+        max_rows=1,
+    )
+    assert fake.calls[-1][1]["$order"] == "n"
+    # One row answers an ungrouped aggregate; an order you pass is kept.
+    client.query("disaggregated", select="distinct count(*) as n", max_rows=1)
+    assert "$order" not in fake.calls[-1][1]
+    client.query("disaggregated", select="distinct *", order="id", max_rows=1)
+    assert fake.calls[-1][1]["$order"] == "id"
+    calls = len(fake.calls)
+    with pytest.raises(ValueError, match="pass an order"):
+        client.query("disaggregated", select="distinct *")
+    assert len(fake.calls) == calls
+
+
 def test_request_always_calls_the_api() -> None:
     """This function checks that every request goes to the API; repeating one calls it again."""
     session = FakeSession(

@@ -71,3 +71,35 @@ def test_as_list_and_codes() -> None:
     assert query._as_list(" ") == []
     assert query._as_list(67651) == ["67651"]
     assert query._codes(["06765t", "067651"]) == ["06765T", "067651"]
+
+
+@pytest.mark.parametrize(
+    ("select", "order"),
+    [
+        ("distinct commodity_name", "commodity_name"),
+        (" DISTINCT a , b", "a,b"),
+        ("distinct date_extract_y(d) AS year, a", "year,a"),
+        ("distinct coalesce(a, 'x, (y') as `my col`, upper(b)", "`my col`,upper(b)"),
+        ("distinct(a)", "(a)"),
+        ("distinct a as\tb", "b"),
+    ],
+)
+def test_distinct_order_lists_the_selected_columns(select: str, order: str) -> None:
+    """This function checks that a distinct select is ordered by its columns, aliases by name."""
+    assert query._DISTINCT.match(select)
+    assert query._distinct_order(select) == order
+
+
+def test_distinct_is_a_keyword_not_a_column() -> None:
+    """This function checks that a column whose name starts with or is ``distinct`` is no distinct select."""
+    for select in ("", "distinct_n", "a, distinct_n", "distinct", "count(distinct a)"):
+        assert not query._DISTINCT.match(select)
+
+
+@pytest.mark.parametrize(
+    "select", ["distinct *", "distinct a, *", "distinct on (a) a, b", "distinct a,"]
+)
+def test_distinct_order_needs_listed_columns(select: str) -> None:
+    """This function checks that columns that cannot be listed ask for an order."""
+    with pytest.raises(ValueError, match="pass an order"):
+        query._distinct_order(select)

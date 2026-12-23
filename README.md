@@ -118,6 +118,10 @@ A single string is one value; pass a list for several. Filters combine with
 AND; `search` and `markets` together keep the searched markets among those
 codes.
 
+`query` pages through the rows in a fixed order: the one you pass, else the
+`group` columns or the row id. A `select` that starts with `distinct` is ordered
+by the columns it lists; `distinct *` needs an `order`.
+
 Net positions are one pivot away in the tidy shape:
 
 ```python

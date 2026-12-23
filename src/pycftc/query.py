@@ -2,6 +2,7 @@
 
 from __future__ import annotations  # For postponed evaluation of annotations
 
+import re  # For reading a distinct $select
 from collections.abc import Iterable  # For telling one filter value from several
 from typing import TYPE_CHECKING  # For imports needed only by the type checker
 
@@ -19,6 +20,13 @@ if TYPE_CHECKING:
     # Imported only for type checking; these names are used purely in annotations.
     import datetime as dt  # For date types
     from collections.abc import Mapping, Sequence  # For argument types
+
+# A $select that starts with the keyword "distinct" (not a column such as
+# "distinct_n").
+_DISTINCT = re.compile(r"\s*distinct\b(?=\s*\S)", re.IGNORECASE)
+
+# The alias that ends a selected column: "date_extract_y(d) as year".
+_ALIAS = re.compile(r"\sas\s+(`[^`]+`|\w+)$", re.IGNORECASE)
 
 
 # --------------------------------------------------------------------------- #
@@ -156,3 +164,60 @@ def _codes(values: object) -> list[str]:
         list[str]: The codes.
     """
     return [v.upper() for v in _as_list(values)]
+
+
+def _split_columns(text: str) -> list[str]:
+    """
+    This function splits a column list on its commas, leaving those in calls and quotes alone.
+
+    Args:
+        text (str): Columns, such as ``"a, coalesce(b, 'x, y') as c"``.
+
+    Returns:
+        list[str]: The columns, trimmed.
+    """
+    parts, depth, quote = [""], 0, ""
+    for char in text:
+        if quote:
+            quote = "" if char == quote else quote
+        elif char in "'`\"":
+            quote = char
+        elif char in "()":
+            depth += 1 if char == "(" else -1
+        elif char == "," and not depth:
+            parts.append("")
+            continue
+        parts[-1] += char
+    return [p.strip() for p in parts]
+
+
+def _distinct_order(select: str) -> str:
+    """
+    This function returns the ``$order`` that pages a ``distinct`` select without overlaps.
+
+    The rows of such a query differ in at least one selected column, so
+    ordering by all of them fixes their order. An aliased column is ordered by
+    its alias.
+
+    Args:
+        select (str): A ``$select`` that starts with ``distinct``.
+
+    Returns:
+        str: The selected columns, separated by commas.
+
+    Raises:
+        ValueError: If the columns are not listed one by one (``distinct *``,
+            ``distinct on (...)``), so there is nothing to order by.
+    """
+    columns = _split_columns(_DISTINCT.sub("", select, count=1))
+    if any(
+        not c or c.endswith("*") or re.match(r"on\s*\(", c, re.IGNORECASE)
+        for c in columns
+    ):
+        msg = (
+            f"Cannot tell how to order select={select!r}; list the columns or pass "
+            "an order that no two rows share, so that pages do not overlap."
+        )
+        raise ValueError(msg)
+    aliases = [(_ALIAS.search(c), c) for c in columns]
+    return ",".join(alias[1] if alias else c for alias, c in aliases)
