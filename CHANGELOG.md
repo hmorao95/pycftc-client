@@ -29,6 +29,15 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 - Require wrapkit 0.11 (`wrapkit>=0.11,<0.12`). Nothing changes for users of this package: 0.11 adds a shared update engine (`wrapkit.incremental.update_frame`) that a later release may use.
 - Require wrapkit 0.10 (`wrapkit>=0.10,<0.11`). Every answer the client receives is now recorded with its time and hashes, the client can record and replay snapshots, and files written through `wrapkit.io.write_frame` are now the same bytes on every run and OS (CSV with `\n` line endings).
 
+### Fixed
+
+- `query(select="distinct commodity_name")`, and any other `select` that starts
+  with `distinct`, works without an `order`. The client added its default order
+  by row id, which Socrata answers with HTTP 500 for such a query. The rows are
+  now ordered by the selected columns, so pages still do not overlap.
+  `distinct *` names no columns to order by and raises a `ValueError` asking for
+  an `order`. The CLI's `query` command changes the same way.
+
 ## [0.2.0] - 2026-12-19
 
 The first release on PyPI (`pip install pycftc-client`).

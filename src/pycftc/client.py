@@ -80,9 +80,11 @@ from pycftc.incremental import (
     _numeric,  # For the numeric columns
 )
 from pycftc.query import (
+    _DISTINCT,  # For spotting a distinct select
     _as_list,  # For listing filters
     _build_where,  # For the SoQL filter
     _codes,  # For market codes
+    _distinct_order,  # For paging a distinct select
 )
 from pycftc.reports import (
     _DATASET_LIST,  # For the dataset listing
@@ -1014,7 +1016,9 @@ class CotClient(BaseClient):
         ``limit`` (same as ``max_rows``) and ``offset``; any other name is a
         simple equality filter on that column. Results are paged; without an
         ``order`` the rows are ordered by ``group`` (when grouping) or by the
-        row id, so pages never overlap. An aggregate ``select`` without a
+        row id, so pages never overlap. A ``select`` that starts with
+        ``distinct`` is ordered by the columns it selects, since Socrata
+        refuses the row id there. An aggregate ``select`` without a
         ``group`` (``count(*)``, ``sum(...)``) answers one row and gets no
         default order (Socrata refuses the row id there). Columns are
         lower-cased and typed like :meth:`get_data` (measures numeric,
@@ -1028,7 +1032,9 @@ class CotClient(BaseClient):
             **soql (str | int): The SoQL clauses and column filters.
 
         Returns:
-            pd.DataFrame: The rows.
+            pd.DataFrame: The rows. A ``distinct`` select whose columns are
+            not listed (``distinct *``) raises ``ValueError`` without an
+            ``order``.
 
         Example:
             >>> cot.query(
@@ -1056,12 +1062,18 @@ class CotClient(BaseClient):
             limit = int(params.pop("$limit"))
             max_rows = limit if max_rows is None else min(limit, max_rows)
         offset = int(params.pop("$offset", "0"))
-        if "$group" in params:
-            params.setdefault("$order", params["$group"])
-        elif not _AGGREGATE.search(params.get("$select", "")):
+        select = params.get("$select", "")
+        grouped = "$group" in params
+        if "$order" in params:
+            pass
+        elif _DISTINCT.match(select) and (grouped or not _AGGREGATE.search(select)):
+            params["$order"] = _distinct_order(select)
+        elif grouped:
+            params["$order"] = params["$group"]
+        elif not _AGGREGATE.search(select):
             # An ungrouped aggregate answers a single row, so it needs no
             # order to page, and Socrata refuses ":id" there (HTTP 400).
-            params.setdefault("$order", ":id")
+            params["$order"] = ":id"
         rows = self._rows(dataset_id, list(params.items()), max_rows, offset)
         _log.info("%s: query returned %d rows", dataset_id, len(rows))
         return _typed(rows)
