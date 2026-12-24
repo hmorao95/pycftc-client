@@ -424,7 +424,7 @@ it if needed). Python 3.12 is the minimum supported version.
 
 If you use this wrapper, please cite it (see `CITATION.cff`):
 
-> Morão, H. (2026). *pycftc-client* (v0.2.0) [Software].
+> Morão, H. (2026). *pycftc-client* (v0.3.0) [Software].
 > https://github.com/hmorao95/pycftc-client
 
 Credit the data as set out in [Data and terms](#data-and-terms).
