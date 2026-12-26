@@ -56,8 +56,9 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   updates.
 - `update_csv` stored only the look-back (28 days) of a market that the file did
   not hold yet, whether it was added to `markets` or came in through a search,
-  commodity or group, and later runs never filled the gap. It now fetches such
-  a market from the file's first date, and says so in the log. With an explicit
+  commodity or group, and later runs never filled the gap; one whose last report
+  is older it did not store at all. It now fetches such a market from the file's
+  first date, and says so in the log. With an explicit
   `start` it keeps to that date, and a warning names the markets. All releases
   so far have the fault. **Files to complete:** those to which a market was
   added after the first run; compare the first date of each market, and run

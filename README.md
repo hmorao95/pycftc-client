@@ -299,8 +299,8 @@ date (never from before the first one), upsert on the report date and market cod
 measure, category, side and crop) and leave the file untouched when nothing
 changed. It returns only the new or revised rows. A market that the file does
 not hold yet, added to `markets` or new to a search, commodity or group, is
-fetched from the file's first date; for its earlier reports run the update once
-from Python with an earlier `start`. An explicit `start` wins over both rules, and
+fetched from the file's first date, also if it has ended since; for its earlier
+reports run the update once from Python with an earlier `start`. An explicit `start` wins over both rules, and
 a warning names the new markets whose history it cuts. The update is wrapkit's
 `update_frame`: the file is sorted by that key (the date last in the tidy
 shape) and has the same bytes on every run.

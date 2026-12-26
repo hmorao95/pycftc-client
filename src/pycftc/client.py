@@ -1359,10 +1359,44 @@ class CotClient(BaseClient):
         if same.mean() > 0.5:  # ruff: ignore[magic-value-comparison] - most of them
             raise ValueError(_other_table(spec, source))
 
+    def _ended_markets(
+        self,
+        spec: Dataset,
+        options: Mapping[str, Any],
+        first: pd.Timestamp,
+        known: set[str],
+    ) -> set[str]:
+        """
+        This method finds the markets asked for whose last report is before the look-back.
+
+        The answer of an update cannot show that a file lacks them. The market
+        listing can; it is asked for only when a filter needs it anyway, or a
+        code in ``markets`` is not known.
+
+        Args:
+            spec (Dataset): The table.
+            options (Mapping[str, Any]): The :meth:`get_data` arguments.
+            first (pd.Timestamp): The file's first date.
+            known (set[str]): The codes in the file or in the answer.
+
+        Returns:
+            set[str]: The other codes with a report on or after ``first``.
+        """
+        filters = [options.get(name) for name in ("search", *_LABELS)]
+        filtered = any(values is not None for values in filters)
+        codes = options.get("markets")
+        asked = set() if codes is None else set(_codes(codes))
+        if asked <= known and (asked or not filtered):
+            return set()
+        table = self.markets(spec.key, *filters)
+        if asked:
+            table = table[table["market_code"].isin(asked)]
+        return set(table.loc[table["last_date"] >= first, "market_code"]) - known
+
     def _add_history(
         self,
         path: Path,
-        report: str,
+        spec: Dataset,
         options: Mapping[str, Any],
         stored: pd.DataFrame,
         fresh: pd.DataFrame,
@@ -1374,7 +1408,7 @@ class CotClient(BaseClient):
 
         Args:
             path (Path): The file, for the messages.
-            report (str): The report.
+            spec (Dataset): The table.
             options (Mapping[str, Any]): The :meth:`get_data` arguments of the
                 rows just fetched.
             stored (pd.DataFrame): The stored rows.
@@ -1388,10 +1422,16 @@ class CotClient(BaseClient):
         date_col, column = DATE_COLUMN, CODE_COLUMN
         if options.get("tidy"):
             date_col, column = "date", "market_code"
-        new = sorted(set(fresh[column]) - set(stored.get(column, [])))
         first = stored[date_col].min()
         begin, _ = _bounds(options["start"], None)
-        if not new or begin is None or begin <= first:
+        if begin is None or begin <= first:
+            return fresh
+        held = set(stored.get(column, []))
+        found = set(fresh[column]) - held
+        if not given:
+            found |= self._ended_markets(spec, options, first, held | found)
+        new = sorted(found)
+        if not new:
             return fresh
         if given:
             _log.warning(
@@ -1408,7 +1448,7 @@ class CotClient(BaseClient):
         every = dict.fromkeys(("search", *_LABELS))
         wider = {**options, **every, "start": first.date()}
         history = [
-            self._fetch(report, {**wider, "markets": codes})
+            self._fetch(spec.key, {**wider, "markets": codes})
             for codes in batched(new, _CODES_PER_REQUEST)
         ]
         return _join_markets(fresh, history, column)
@@ -1426,15 +1466,15 @@ class CotClient(BaseClient):
         On the first run the full extract is written. Later runs re-fetch only
         from ``lookback_days`` before the last stored report date (the CFTC
         occasionally corrects recent weeks), but not from before the first
-        one, then upsert on the key (report
-        date and market code; in the tidy shape also measure, category, side
-        and crop): new rows are appended and changed values overwrite stale
-        ones; stored history is kept. A market that the file does not hold
-        yet (added to ``markets``, or new to a search, commodity or group) is
-        fetched from the file's first date. The
-        update is wrapkit's ``update_frame``: rows are sorted by the key
-        (the date last in the tidy shape), the file has the same bytes on
-        every run, and a stored file with other columns raises
+        one, then upsert on the key (report date and market code; in the tidy
+        shape also measure, category, side and crop): new rows are appended
+        and changed values overwrite stale ones; stored history is kept. A
+        market that the file does not hold yet (added to ``markets``, or new
+        to a search, commodity or group) is fetched from the file's first
+        date, also if its last report is older than the look-back. The update
+        is wrapkit's ``update_frame``: rows are sorted by the key (the date
+        last in the tidy shape), the file has the same bytes on every run, and
+        a stored file with other columns raises
         ``wrapkit.incremental.SchemaChangeError``.
 
         Use the same report, ``combined``, ``tidy`` and filters on every run.
@@ -1462,6 +1502,10 @@ class CotClient(BaseClient):
         tidy = bool(kwargs.get("tidy"))
         date_col = "date" if tidy else DATE_COLUMN
         options = dict(kwargs)
+        for name in ("markets", "search", *_LABELS):
+            # Read more than once below, which a generator does not allow.
+            if not isinstance(options.get(name), (str, type(None))):
+                options[name] = _as_list(options[name])
         stored = _stored_rows(path, date_col)
         if not stored.empty:
             header = pd.read_csv(path, nrows=0).columns
@@ -1470,11 +1514,11 @@ class CotClient(BaseClient):
                 last = stored[date_col].max() - pd.Timedelta(days=lookback_days)
                 options["start"] = max(last, stored[date_col].min()).date()
         fresh = self._fetch(report, options)
-        if not stored.empty and not fresh.empty:
+        if not stored.empty:
             if tidy:
                 self._refuse_twin(stored, fresh, spec, str(path))
             fresh = self._add_history(
-                path, report, options, stored, fresh, given="start" in kwargs
+                path, spec, options, stored, fresh, given="start" in kwargs
             )
         keys, values, _ = self._key_value(fresh, tidy=tidy)
         result = update_frame(

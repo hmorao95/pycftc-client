@@ -1010,6 +1010,41 @@ def test_update_csv_fetches_the_history_of_new_markets(
     assert len(fake.data_calls()) == count + 1
 
 
+@pytest.mark.parametrize("tidy", [False, True])
+def test_update_csv_adds_markets_that_have_ended(
+    client: CotClient, fake: FakeSocrata, tmp_path: Path, *, tidy: bool
+) -> None:
+    """This function checks that a new market is stored also if its last report is before the look-back."""
+    path = tmp_path / "x.csv"
+    column = "market_code" if tidy else CODE_COLUMN
+    grains = ("GRAINS", "AGRICULTURE")
+    fake.markets = None
+    fake.rows["6dca-aqww"] = [
+        *_made_up("002602", "CORN", ("CORN", *grains), *_WEEKLY),
+        *_made_up("001602", "WHEAT", ("WHEAT", *grains), *_WEEKLY[:4]),
+        *_made_up("005602", "SOYBEANS", ("SOYBEANS", *grains), *_WEEKLY[:3]),
+        # Ended before the file begins.
+        *_made_up("004603", "OATS", ("OATS", *grains), _WEEKLY[0]),
+    ]
+    options: dict[str, Any] = {"lookback_days": 7, "tidy": tidy}
+    client.update_csv(path, "legacy", markets="002602", start=_WEEKLY[1], tidy=tidy)
+    # The codes may come from a generator.
+    asked = ["002602", "001602", "004603"]
+    client.update_csv(path, "legacy", markets=(c for c in asked), **options)
+    held = {"002602": 7, "001602": 3}
+    assert pd.read_csv(path, dtype=str)[column].value_counts().to_dict() == held
+    # One that ended is enough: the look-back has no row then.
+    assert client.update_csv(path, "legacy", markets="001602", **options).empty
+    client.update_csv(path, "legacy", group="agriculture", **options)
+    held["005602"] = 2
+    assert pd.read_csv(path, dtype=str)[column].value_counts().to_dict() == held
+    # Nothing is asked for twice.
+    count = len(fake.data_calls())
+    assert client.update_csv(path, "legacy", group="agriculture", **options).empty
+    assert client.update_csv(path, "legacy", markets=asked, **options).empty
+    assert len(fake.data_calls()) == count + 2
+
+
 def test_update_csv_new_market_after_an_explicit_start(
     client: CotClient,
     fake: FakeSocrata,
