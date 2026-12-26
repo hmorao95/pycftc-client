@@ -190,7 +190,9 @@ the E-mini S&P 500 in the legacy and TFF reports; these get the ones of the
 other markets of their commodity. Where that does not settle it, both stay
 empty, and a warning names the market when a `subgroup` or `group` filter
 leaves it out; ask for it by its code. In the rows the labels are as published,
-so they may differ from the listing.
+so they may differ from the listing; `where="commodity_name = 'COAL'"` chooses
+by the name in the row. A market that ended under a wrong name keeps it: rough
+rice from 1986 to September 1994 (`039781`) is listed under `COAL`.
 
 Some codes for energy and agricultural markets:
 
@@ -225,7 +227,9 @@ before 6 January 1998 are under another code (the other reports begin later):
 A search by the present name (`wheat-srw`) finds the new code only. Ask for both
 codes to get the whole history, and **divide the positions and changes under the
 old code by five** before joining them: they are in thousand bushels, the new ones
-in contracts of 5,000 bushels.
+in contracts of 5,000 bushels. This holds for these six codes, not for every
+market in thousand bushels: a contract of mini soybeans (`005603`, in that unit
+until April 2010) is 1,000 bushels.
 
 ```python
 corn = cot.legacy(["002601", "002602"], tidy=True)
@@ -240,7 +244,7 @@ corn.loc[corn["unit"] == "thousand bushels", "value"] /= 5
 | `measure` | What | `unit` |
 |---|---|---|
 | `positions` | contracts held (open interest when `category` is `all`) | `contracts` (early grains: `thousand bushels`) |
-| `change` | change in positions since the previous report | `contracts` |
+| `change` | change in positions since the previous report | as `positions` |
 | `pct_of_oi` | percent of open interest | `percent` |
 | `traders` | number of reportable traders | `traders` |
 | `concentration_gross`, `concentration_net` | percent of open interest held by the largest four (`top_4`) or eight (`top_8`) traders | `percent` |

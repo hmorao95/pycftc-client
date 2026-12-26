@@ -16,8 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   `commodity`, `subgroup` or `group` that no market has now raises a
   `ValueError`, as a `search` without a match does, instead of returning an
   empty frame. The message names the new commodity name where the CFTC changed
-  it. These filters now read the market listing first: one more request per
-  client and table.
+  it. Report dates without data still give an empty frame. These filters now
+  read the market listing first: one more request per client and table.
 
 ### Fixed
 
@@ -37,15 +37,23 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   until July 1995, and the credits and carbon markets left `POLLUTION` in July
   2026. A market now belongs to its latest commodity name, the one
   `markets()` shows, with its whole history; a warning names the markets that
-  an older name leaves out.
+  an older name leaves out. A market that ended under a wrong name keeps it:
+  the rough rice contract of 1986 to September 1994 (`039781`) is still under
+  `COAL` and has to be asked for by its code. For the rows that carry a name,
+  as these filters chose them before, use `where="commodity_name = 'COAL'"`.
 
   All releases so far have both faults. **Files to fetch again:** legacy and
   TFF files made with `group` or `subgroup` that should hold financial markets,
-  and files made with a `commodity` whose name the CFTC changed. Run
-  `update_csv` once with `start` set to the first date of the file, which adds
-  the missing rows. A file with rows of a market that belongs elsewhere (rice in
-  a file of coal) must be deleted and fetched again. Use the present commodity
-  name in later updates.
+  and files made with a `commodity` whose name the CFTC changed. To see whether
+  a file is one of them, compare its markets, their first dates and numbers of
+  reports with `markets(report, group=...)` or `markets(report, commodity=...)`.
+  Run `update_csv` once from Python with `start` set to the date from which the
+  file should run, which adds the missing rows. The first date in the file may be
+  too late for that: a file of rice begins on 1 August 1995, the day of the new
+  name.
+  A file with rows of a market that belongs elsewhere (rice in a file of coal)
+  must be deleted and fetched again. Use the present commodity name in later
+  updates.
 - `update_csv` stored only the look-back (28 days) of a market that the file did
   not hold yet, whether it was added to `markets` or came in through a search,
   commodity or group, and later runs never filled the gap. It now fetches such
@@ -53,7 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   `start` it keeps to that date, and a warning names the markets. All releases
   so far have the fault. **Files to complete:** those to which a market was
   added after the first run; compare the first date of each market, and run
-  `update_csv` once with `start` set to the first date of the file.
+  `update_csv` once from Python with `start` set to the first date of the file.
 - `update_csv` replaced the last weeks of a file by figures of another kind when
   one run left out `combined=True`, or added it, and in the tidy shape also when
   it named another report: the columns are the same, so nothing stopped it (see
@@ -83,8 +91,10 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   report, which end on 30 December 1997, a few small markets until 2000, and
   mini soybeans (`005603`) until April 2010. All releases so far have the
   fault. **Stored tidy files with such rows keep the old unit until these are
-  fetched again:** run `update_csv` once with `start` set to the first date of
-  the file. Wide files, and files that begin later, are not concerned.
+  fetched again**, so an old grain code added to such a file gets the new unit
+  beside the old one: run `update_csv` once from Python with `start` set to the
+  first date of the file, which corrects the unit and no figure. Wide files, and
+  files that begin later, are not concerned.
 
 ### Documentation
 
