@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- `update_csv` and `new_observations` refuse, with a `ValueError`, a stored
+  extract of another report or of the report's other table (futures only
+  against `combined`). It names both and says what to do.
 - `get_data` (and the report methods, exports and updates built on it) with a
   `commodity`, `subgroup` or `group` that no market has now raises a
   `ValueError`, as a `search` without a match does, instead of returning an
@@ -43,6 +46,22 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   the missing rows. A file with rows of a market that belongs elsewhere (rice in
   a file of coal) must be deleted and fetched again. Use the present commodity
   name in later updates.
+- `update_csv` stored only the look-back (28 days) of a market that the file did
+  not hold yet, whether it was added to `markets` or came in through a search,
+  commodity or group, and later runs never filled the gap. It now fetches such
+  a market from the file's first date, and says so in the log. With an explicit
+  `start` it keeps to that date, and a warning names the markets. All releases
+  so far have the fault. **Files to complete:** those to which a market was
+  added after the first run; compare the first date of each market, and run
+  `update_csv` once with `start` set to the first date of the file.
+- `update_csv` replaced the last weeks of a file by figures of another kind when
+  one run left out `combined=True`, or added it, and in the tidy shape also when
+  it named another report: the columns are the same, so nothing stopped it (see
+  Changed). In the wide shape `futonly_or_combined` shows such rows; in the tidy
+  shape nothing does, and an update sees them only in the weeks it fetches
+  again. **A file that was once updated so must be deleted and fetched again.**
+- A second, identical `update_csv` no longer adds reports from before the first
+  date of a file that is shorter than the look-back.
 - An empty `commodity`, `subgroup` or `group` filter (`[]`, `""`, an unset
   variable in `--commodity "$NAME"`) now raises a `ValueError`, as an empty
   `markets` does. It was dropped, so the whole table was fetched, and

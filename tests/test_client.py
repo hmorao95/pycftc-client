@@ -273,6 +273,7 @@ def test_search_resolves_codes(client: CotClient, fake: FakeSocrata) -> None:
 _INDEX = ("BROAD INDEX", "STOCK INDICES", "FINANCIAL INSTRUMENTS")
 _COIN = ("COIN", "DIGITAL ASSET", "FINANCIAL INSTRUMENTS")
 _WEEKS = ("2026-10-20", "2026-10-27")
+_WEEKLY = [f"{d:%Y-%m-%d}" for d in pd.date_range("2026-10-06", periods=8, freq="7D")]
 
 
 @pytest.fixture
@@ -925,9 +926,9 @@ def test_update_csv_cycle(
     created = client.update_csv(path, "disaggregated", start="2026", tidy=tidy)
     assert len(pd.read_csv(path)) == len(created)
     assert fake.wheres()[-1] == "report_date_as_yyyy_mm_dd >= '2026-01-01T00:00:00'"
-    # Nothing new: the file is left alone; the look-back sets the start.
+    # Nothing new: the file is left alone; the look-back stops at its first date.
     assert client.update_csv(path, "disaggregated", tidy=tidy).empty
-    assert fake.wheres()[-1] == "report_date_as_yyyy_mm_dd >= '2026-09-22T00:00:00'"
+    assert fake.wheres()[-1] == "report_date_as_yyyy_mm_dd >= '2026-10-20T00:00:00'"
     # A new week arrives and an old value is revised.
     fake.rows["72hh-3qpy"] = [*fake.rows["72hh-3qpy"], *latest]
     fake.rows["72hh-3qpy"][0]["open_interest_all"] = "1"
@@ -944,6 +945,172 @@ def test_update_csv_cycle(
         assert list(stored[CODE_COLUMN]) == ["023651", "067651", "023651", "067651"]
         assert min(stored["open_interest_all"]) == 1
     assert stored.columns[0] == ("date" if tidy else "id")
+
+
+def test_update_csv_does_not_grow_backwards(
+    client: CotClient, fake: FakeSocrata, tmp_path: Path
+) -> None:
+    """This function checks that the look-back stops at the file's first date, so a second run adds nothing."""
+    path = tmp_path / "x.csv"
+    corn = ("CORN", "GRAINS", "AGRICULTURE")
+    fake.rows["6dca-aqww"] = _made_up("002602", "CORN", corn, *_WEEKLY)
+    client.update_csv(path, "legacy", start=_WEEKLY[5])
+    written = path.read_bytes()
+    assert client.update_csv(path, "legacy").empty
+    assert path.read_bytes() == written
+    # A look-back shorter than the file is counted from the last date.
+    client.update_csv(path, "legacy", lookback_days=7)
+    assert fake.wheres()[-1].endswith(f">= '{_WEEKLY[6]}T00:00:00'")
+    # An explicit start still reaches further back.
+    assert len(client.update_csv(path, "legacy", start=_WEEKLY[0])) == 5
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_update_csv_fetches_the_history_of_new_markets(
+    client: CotClient,
+    fake: FakeSocrata,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    tidy: bool,
+) -> None:
+    """This function checks that a market new to a file is stored from the file's first date."""
+    path = tmp_path / "x.csv"
+    column = "market_code" if tidy else CODE_COLUMN
+    grains = ("GRAINS", "AGRICULTURE")
+    fake.markets = None
+    fake.rows["6dca-aqww"] = [
+        # A column that the other market leaves empty.
+        *_made_up("001602", "WHEAT", ("WHEAT", *grains), *_WEEKLY,
+                  contract_units="(CONTRACTS OF 5,000 BUSHELS)"),
+        *_made_up("002602", "CORN", ("CORN", *grains), *_WEEKLY),
+        *_made_up("005602", "SOYBEANS", ("SOYBEANS", *grains), *_WEEKLY),
+    ]  # fmt: skip
+    client.update_csv(path, "legacy", markets="002602", start=_WEEKLY[1], tidy=tidy)
+    with caplog.at_level(logging.INFO, logger="pycftc"):
+        added = client.update_csv(
+            path, "legacy", markets=["001602", "002602"], lookback_days=7, tidy=tidy
+        )
+    first = _WEEKLY[1]
+    assert f"001602 new to the file; fetched from {first}" in caplog.text
+    # Only the new market is asked for again.
+    assert fake.wheres()[-1] == (
+        "cftc_contract_market_code IN ('001602') "
+        f"AND report_date_as_yyyy_mm_dd >= '{first}T00:00:00'"
+    )
+    stored = pd.read_csv(path, dtype=str)
+    assert stored[column].value_counts().to_dict() == {"001602": 7, "002602": 7}
+    assert set(added[column]) == {"001602"}
+    assert len(added) == 7
+    # The same through a filter; a later run fetches once.
+    client.update_csv(path, "legacy", group="agriculture", lookback_days=7, tidy=tidy)
+    assert len(pd.read_csv(path)) == 21
+    count = len(fake.data_calls())
+    client.update_csv(path, "legacy", group="agriculture", lookback_days=7, tidy=tidy)
+    assert len(fake.data_calls()) == count + 1
+
+
+def test_update_csv_new_market_after_an_explicit_start(
+    client: CotClient,
+    fake: FakeSocrata,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """This function checks that a start given is kept to, and a warning names the markets it cuts."""
+    path = tmp_path / "x.csv"
+    corn = ("CORN", "GRAINS", "AGRICULTURE")
+    fake.rows["6dca-aqww"] = [
+        *_made_up("002602", "CORN", corn, *_WEEKLY),
+        *_made_up("001602", "WHEAT", corn, *_WEEKLY),
+    ]
+    client.update_csv(path, "legacy", markets="002602")
+    both = ["001602", "002602"]
+    assert len(client.update_csv(path, "legacy", markets=both, start=_WEEKLY[6])) == 2
+    (warning,) = [r.getMessage() for r in caplog.records]
+    assert "001602 new to the file, added from 2026-11-17 only" in warning
+    assert f"start={_WEEKLY[0]!r}" in warning
+    # The way out it names, which cuts nothing and so warns no more.
+    caplog.clear()
+    assert len(client.update_csv(path, "legacy", markets=both, start=_WEEKLY[0])) == 6
+    path.unlink()
+    client.update_csv(path, "legacy", markets="002602")
+    client.update_csv(path, "legacy", markets=both, start=None)
+    assert not caplog.records
+
+
+def _two_tables(fake: FakeSocrata) -> None:
+    """This function gives the legacy table and its combined twin the same market with other figures."""
+    corn = ("CORN", "GRAINS", "AGRICULTURE")
+    for table, kind, held in (
+        ("6dca-aqww", "FutOnly", "900"),
+        ("jun7-fc8e", "Combined", "1200"),
+    ):
+        fake.rows[table] = _made_up(
+            "002602", "CORN", corn, *_WEEKLY,
+            futonly_or_combined=kind, open_interest_all=held,
+        )  # fmt: skip
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+@pytest.mark.parametrize("combined", [False, True])
+def test_update_refuses_the_other_table(
+    client: CotClient, fake: FakeSocrata, tmp_path: Path, *, tidy: bool, combined: bool
+) -> None:
+    """This function checks that futures only and combined figures are not mixed in one file."""
+    _two_tables(fake)
+    path = tmp_path / "x.csv"
+    client.update_csv(path, "legacy", combined=combined, tidy=tidy)
+    written = path.read_bytes()
+    names = ["legacy", "legacy_combined"]
+    stored, asked = names[combined], names[not combined]
+    message = f"holds rows of {stored}, but {asked} was asked for"
+    with pytest.raises(ValueError, match=message) as info:
+        client.update_csv(path, "legacy", combined=not combined, tidy=tidy)
+    assert ("Pass combined=True" if combined else "Leave out combined") in str(
+        info.value
+    )
+    with pytest.raises(ValueError, match=message):
+        client.new_observations(path, asked, tidy=tidy)
+    with pytest.raises(ValueError, match=message):
+        client.new_observations(client.get_data(stored, tidy=tidy), asked, tidy=tidy)
+    assert path.read_bytes() == written
+    # The right table still goes on, also by its key.
+    assert client.update_csv(path, stored, tidy=tidy).empty
+
+
+def test_update_takes_a_revision_for_what_it_is(
+    client: CotClient, fake: FakeSocrata, tmp_path: Path
+) -> None:
+    """This function checks that a corrected figure is stored, not taken for the other table."""
+    _two_tables(fake)
+    path = tmp_path / "x.csv"
+    client.update_csv(path, "legacy", tidy=True)
+    fake.rows["6dca-aqww"][-1]["open_interest_all"] = "901"
+    changed = client.update_csv(path, "legacy", tidy=True)
+    assert list(changed["value"]) == [901.0]
+    # The supplemental report has one table only: nothing to compare.
+    fake.rows["4zgm-a668"] = _made_up("002602", "CORN", ("C", "G", "A"), *_WEEKLY)
+    client.update_csv(tmp_path / "s.csv", "supplemental", tidy=True)
+    fake.rows["4zgm-a668"][-1]["open_interest_all"] = "1"
+    assert len(client.update_csv(tmp_path / "s.csv", "supplemental", tidy=True)) == 1
+
+
+def test_update_refuses_another_report(
+    client: CotClient, fake: FakeSocrata, tmp_path: Path
+) -> None:
+    """This function checks that a tidy file of one report is not updated with another."""
+    path = tmp_path / "x.csv"
+    client.update_csv(path, "disaggregated", tidy=True)
+    written = path.read_bytes()
+    count = len(fake.calls)
+    message = "holds rows of the disaggregated report, but legacy was asked for"
+    with pytest.raises(ValueError, match=message):
+        client.update_csv(path, "legacy", tidy=True)
+    # It is seen before anything is fetched.
+    assert len(fake.calls) == count
+    with pytest.raises(ValueError, match=message):
+        client.new_observations(path, "legacy", tidy=True)
+    assert path.read_bytes() == written
 
 
 def test_update_csv_shape_mismatch(client: CotClient, tmp_path: Path) -> None:

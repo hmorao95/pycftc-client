@@ -30,8 +30,8 @@ Layout:
   - `labels.py`: the commodity, subgroup and group of each market, and the
     markets that a filter on them chooses.
   - `frames.py`: typed frames and the tidy shape.
-  - `incremental.py`: the last stored date and compared columns of
-    `update_csv`.
+  - `incremental.py`: what a stored extract holds (dates, markets, which
+    table) and the compared columns of `update_csv`.
   - `cli.py`: the Fire CLI, `main()` and `cli()`, the console-script entry
     point (`pycftc-client = "pycftc.cli:cli"`).
   - `__main__.py` enables `python -m pycftc`.

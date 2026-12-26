@@ -28,6 +28,22 @@ _LABELS = {
     "group": "commodity_group_name",
 }
 
+# The trader categories that only this report family has.
+_CATEGORIES = {
+    "legacy": {"commercial", "noncommercial"},
+    "disaggregated": {"producer_merchant", "swap_dealer", "managed_money"},
+    "tff": {"dealer", "asset_manager", "leveraged_funds"},
+    "supplemental": {
+        "index_traders",
+        "commercial_ex_index",
+        "noncommercial_ex_index",
+    },
+}
+
+# The column that says which table a row is from: "FutOnly" or "Combined"
+# (not in the supplemental report, which is combined only).
+_TABLE_COLUMN = "futonly_or_combined"
+
 # A Socrata dataset id: two groups of four lower-case letters or digits.
 _DATASET_ID = re.compile(r"^[a-z0-9]{4}-[a-z0-9]{4}$")
 
@@ -168,6 +184,21 @@ def _resolve(report: str, *, combined: bool = False) -> Dataset:
         "or one of their Socrata ids (such as '72hh-3qpy')."
     )
     raise ValueError(msg)
+
+
+def _twin(spec: Dataset) -> Dataset | None:
+    """
+    This function returns the table with the same report and the other choice of ``combined``.
+
+    Args:
+        spec (Dataset): A table.
+
+    Returns:
+        Dataset | None: Its twin; ``None`` for the supplemental report, which
+        has one table.
+    """
+    others = [d for d in DATASETS.values() if d.report == spec.report and d != spec]
+    return others[0] if others else None
 
 
 def _dataset_id(dataset: str) -> str:

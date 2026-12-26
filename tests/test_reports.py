@@ -10,8 +10,10 @@ from pycftc import (
     DATASETS,  # For the dataset registry
     REPORTS,  # For the report families
     CotClient,  # For the client's dataset listing
+    parse_field,  # For the categories of a report's columns
     reports,  # For the report helpers
 )
+from tests.fakes import _META_BY_FAMILY  # For the columns of each report
 
 if TYPE_CHECKING:
     pass
@@ -61,3 +63,20 @@ def test_resolve_rejects_unknown() -> None:
     assert reports._dataset_id("ABCD-1234") == "abcd-1234"
     with pytest.raises(ValueError, match="Unknown dataset 'x'"):
         reports._dataset_id("x")
+
+
+def test_twin() -> None:
+    """This function checks the other table of each report; the supplemental one has none."""
+    assert reports._twin(DATASETS["tff"]) == DATASETS["tff_combined"]
+    assert reports._twin(DATASETS["legacy_combined"]) == DATASETS["legacy"]
+    assert reports._twin(DATASETS["supplemental"]) is None
+
+
+@pytest.mark.parametrize("report", REPORTS)
+def test_categories_name_one_report(report: str) -> None:
+    """This function checks that the categories that tell the reports apart are in one of them only."""
+    columns = [c["fieldName"] for c in _META_BY_FAMILY[report]["columns"]]
+    present = {f.category for c in columns if (f := parse_field(c)) is not None}
+    assert reports._CATEGORIES[report] <= present
+    for other, categories in reports._CATEGORIES.items():
+        assert other == report or not categories & present

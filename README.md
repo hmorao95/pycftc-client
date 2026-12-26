@@ -244,13 +244,22 @@ report methods returns a `polars.DataFrame`, with or without `tidy`.
 `update_csv(path, report, ...)` keeps a CSV of any report, wide or tidy. The
 first run writes the full extract (from `start`, if given); later runs
 re-fetch from `lookback_days` (28 by default) before the last stored report
-date, upsert on the report date and market code (in the tidy shape also
+date (never from before the first one), upsert on the report date and market code (in the tidy shape also
 measure, category, side and crop) and leave the file untouched when nothing
-changed. It returns only the new or revised rows. The update is wrapkit's
+changed. It returns only the new or revised rows. A market that the file does
+not hold yet, added to `markets` or new to a search, commodity or group, is
+fetched from the file's first date. An explicit `start` wins over both rules; a
+warning names the new markets whose history it cuts. The update is wrapkit's
 `update_frame`: the file is sorted by that key (the date last in the tidy
-shape) and has the same bytes on every run. Use the same filters and shape on
-every run: a stored file with other columns raises
-`wrapkit.incremental.SchemaChangeError` instead of mixing rows.
+shape) and has the same bytes on every run.
+
+Use the same report, `combined`, shape and filters on every run. A stored file
+with other columns raises `wrapkit.incremental.SchemaChangeError` instead of
+mixing rows. A file of another report, or of futures only when `combined=True`
+is asked for (and the other way round), raises a `ValueError`. A tidy row does
+not say whether it is combined: the open interest of the weeks fetched again
+tells it, so figures of the other table further back in a file go unseen.
+
 `new_observations(existing, report, ...)` returns that delta for a
 DataFrame or CSV path without writing anything.
 
@@ -377,7 +386,7 @@ src/pycftc/
                        category, side and crop year (no HTTP).
   frames.py            Typing Socrata rows into DataFrames and the tidy long
                        shape (no HTTP).
-  incremental.py       Incremental CSV updates: the last stored date and the
+  incremental.py       Incremental updates: what a stored extract holds and the
                        compared columns (no HTTP).
   labels.py            The commodity, subgroup and group of markets, and the
                        filters on them (no HTTP).

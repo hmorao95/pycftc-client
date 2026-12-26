@@ -117,9 +117,9 @@ def test_cli_update_csv(cli: Any, tmp_path: Path, fake: FakeSocrata) -> None:
     )
     status = fire.Fire(cli, command=command)
     assert status.startswith("Wrote 0 new/revised rows")
-    # On later runs the look-back applies, not --start.
+    # On later runs the look-back applies, not --start, up to the first date.
     assert fake.wheres()[-1].endswith(
-        "report_date_as_yyyy_mm_dd >= '2026-09-29T00:00:00'"
+        "report_date_as_yyyy_mm_dd >= '2026-10-20T00:00:00'"
     )
 
 

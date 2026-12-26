@@ -47,6 +47,7 @@ Example:
 from __future__ import annotations  # For postponed evaluation of annotations
 
 import re  # For trimming Socrata errors and spotting aggregates
+from itertools import batched  # For asking for many markets in parts
 from pathlib import Path  # For the output file paths
 from typing import TYPE_CHECKING, Any, Literal, overload, override  # For type hints
 
@@ -76,16 +77,22 @@ from pycftc.frames import (
     _typed,  # For typing the columns
 )
 from pycftc.incremental import (
-    _last_date,  # For the last stored date
+    _join_markets,  # For adding the history of new markets
     _numeric,  # For the numeric columns
+    _open_interest,  # For telling a report's two tables apart
+    _other_table,  # For refusing a file of the other table
+    _refuse_other_report,  # For refusing a file of another report
+    _stored_rows,  # For what a stored file holds
 )
 from pycftc.labels import (
     _complete_labels,  # For each market's commodity, subgroup and group
     _match_labels,  # For the markets that pass the label filters
+    _some,  # For naming markets in a message
 )
 from pycftc.query import (
     _DISTINCT,  # For spotting a distinct select
     _as_list,  # For listing filters
+    _bounds,  # For the first day of a start given
     _build_where,  # For the SoQL filter
     _codes,  # For market codes
     _distinct_order,  # For paging a distinct select
@@ -99,6 +106,7 @@ from pycftc.reports import (
     NAME_COLUMN,  # For the market name column
     _dataset_id,  # For a report's Socrata id
     _resolve,  # For resolving a report name
+    _twin,  # For the table a file may hold instead
 )
 
 if TYPE_CHECKING:
@@ -143,6 +151,13 @@ TOKEN_ENVS = ("CFTC_APP_TOKEN", "SODA_APP_TOKEN")
 # Rows per page; Socrata's documented maximum for a single SODA 2 request.
 _PAGE_SIZE = 50_000
 
+
+# The most market codes in one request for the history of new markets, so that
+# its address does not get too long.
+_CODES_PER_REQUEST = 200
+
+# The most markets looked up to tell futures only from combined figures.
+_CODES_COMPARED = 50
 
 # Socrata error messages quote the whole compiled query after "; position:".
 _ERROR_TAIL = re.compile(r";\s*position:.*", re.DOTALL)
@@ -1267,11 +1282,21 @@ class CotClient(BaseClient):
 
         Returns:
             pd.DataFrame: The new (and revised) rows.
+
+        An ``existing`` extract of another report, or of the report's other
+        table (``combined``), raises ``ValueError``.
         """
+        spec = _resolve(report, combined=bool(kwargs.get("combined")))
         tidy = bool(kwargs.get("tidy"))
         fresh = self._fetch(report, kwargs)
         keys, values, date_col = self._key_value(fresh, tidy=tidy)
         prior = read_existing(existing, fresh, _numeric(values))
+        source = "The existing extract"
+        if isinstance(existing, (str, Path)):
+            source = str(existing)
+        _refuse_other_report(prior, spec, source)
+        if tidy:
+            self._refuse_twin(prior, fresh, spec, source)
         new = select_new(
             fresh,
             prior,
@@ -1285,6 +1310,100 @@ class CotClient(BaseClient):
         )
         return new
 
+    def _refuse_twin(
+        self, stored: pd.DataFrame, fresh: pd.DataFrame, spec: Dataset, source: str
+    ) -> None:
+        """
+        This method refuses a tidy extract that holds figures of the report's other table.
+
+        Nothing in a tidy row says whether it is futures only or combined. If
+        the open interest of a stored week differs from the answer, the other
+        table is asked: a stored figure that is its own is not a revision.
+
+        Args:
+            stored (pd.DataFrame): The stored tidy rows.
+            fresh (pd.DataFrame): The tidy rows just fetched.
+            spec (Dataset): The table asked for.
+            source (str): What holds the stored rows, for the message.
+
+        Raises:
+            ValueError: If most of the differing figures are the other
+                table's.
+        """
+        twin = _twin(spec)
+        if twin is None or stored.empty or fresh.empty:
+            return
+        both = pd.concat(
+            {"stored": _open_interest(stored), "fresh": _open_interest(fresh)},
+            axis=1,
+            join="inner",
+        )
+        both = both[both["stored"] != both["fresh"]]
+        if both.empty:
+            return
+        codes = sorted(set(both.index.get_level_values(1)))[:_CODES_COMPARED]
+        dates = both.index.get_level_values(0)
+        other = self.get_data(
+            twin.key, codes, dates.min().date(), dates.max().date(), tidy=True
+        )
+        both = both[both.index.get_level_values(1).isin(codes)]
+        same = _open_interest(other).reindex(both.index).eq(both["stored"])
+        if same.mean() > 0.5:  # ruff: ignore[magic-value-comparison] - most of them
+            raise ValueError(_other_table(spec, source))
+
+    def _add_history(
+        self,
+        path: Path,
+        report: str,
+        options: Mapping[str, Any],
+        stored: pd.DataFrame,
+        fresh: pd.DataFrame,
+        *,
+        given: bool,
+    ) -> pd.DataFrame:
+        """
+        This method fetches the markets that a file does not hold yet from the file's first date.
+
+        Args:
+            path (Path): The file, for the messages.
+            report (str): The report.
+            options (Mapping[str, Any]): The :meth:`get_data` arguments of the
+                rows just fetched.
+            stored (pd.DataFrame): The stored rows.
+            fresh (pd.DataFrame): The rows just fetched.
+            given (bool): Whether the caller chose ``start``; it is kept to
+                then, and a warning names the markets it cuts.
+
+        Returns:
+            pd.DataFrame: The rows to store.
+        """
+        date_col, column = DATE_COLUMN, CODE_COLUMN
+        if options.get("tidy"):
+            date_col, column = "date", "market_code"
+        new = sorted(set(fresh[column]) - set(stored.get(column, [])))
+        first = stored[date_col].min()
+        begin, _ = _bounds(options["start"], None)
+        if not new or begin is None or begin <= first:
+            return fresh
+        if given:
+            _log.warning(
+                "%s: %s new to the file, added from %s only; for their history since "
+                "the file's first date run once with start=%r",
+                path, _some(new), f"{begin:%Y-%m-%d}", f"{first:%Y-%m-%d}",
+            )  # fmt: skip
+            return fresh
+        _log.info(
+            "%s: %s new to the file; fetched from %s, its first date",
+            path, _some(new), f"{first:%Y-%m-%d}",
+        )  # fmt: skip
+        every = dict.fromkeys(("search", *_LABELS))
+        wider = {**options, **every, "start": first.date()}
+        history = [
+            self._fetch(report, {**wider, "markets": codes})
+            for codes in batched(new, _CODES_PER_REQUEST)
+        ]
+        return _join_markets(fresh, history, column)
+
     def update_csv(
         self,
         path: str | Path,
@@ -1297,14 +1416,24 @@ class CotClient(BaseClient):
 
         On the first run the full extract is written. Later runs re-fetch only
         from ``lookback_days`` before the last stored report date (the CFTC
-        occasionally corrects recent weeks), then upsert on the key (report
+        occasionally corrects recent weeks), but not from before the first
+        one, then upsert on the key (report
         date and market code; in the tidy shape also measure, category, side
         and crop): new rows are appended and changed values overwrite stale
-        ones; stored history is kept. Use the same filters on every run. The
+        ones; stored history is kept. A market that the file does not hold
+        yet (added to ``markets``, or new to a search, commodity or group) is
+        fetched from the file's first date. The
         update is wrapkit's ``update_frame``: rows are sorted by the key
         (the date last in the tidy shape), the file has the same bytes on
         every run, and a stored file with other columns raises
         ``wrapkit.incremental.SchemaChangeError``.
+
+        Use the same report, ``combined``, ``tidy`` and filters on every run.
+        A file of another report raises ``ValueError``, and so does one of the
+        report's other table (futures only or combined), which has the same
+        columns. In the tidy shape no column names the table: the open
+        interest of the weeks fetched again tells it, so figures of the other
+        table further back in a file are not seen.
 
         Args:
             path (str | Path): CSV to create or update in place.
@@ -1312,19 +1441,31 @@ class CotClient(BaseClient):
             lookback_days (int): Days re-fetched before the last stored date.
             **kwargs (Any): Further :meth:`get_data` arguments (``markets``,
                 ``group``, ``combined``, ``tidy``, ...). An explicit ``start``
-                overrides the look-back.
+                overrides the look-back, also for markets new to the file; a
+                warning names them if it cuts their history.
 
         Returns:
             pd.DataFrame: The rows newly added or revised; empty when the file
             was already up to date.
         """
         path = Path(path)
+        spec = _resolve(report, combined=bool(kwargs.get("combined")))
         tidy = bool(kwargs.get("tidy"))
         date_col = "date" if tidy else DATE_COLUMN
         options = dict(kwargs)
-        if "start" not in options and (last := _last_date(path, date_col)) is not None:
-            options["start"] = (last - pd.Timedelta(days=lookback_days)).date()
+        stored = _stored_rows(path, date_col)
+        if not stored.empty:
+            _refuse_other_report(stored, spec, str(path))
+            if "start" not in options:
+                last = stored[date_col].max() - pd.Timedelta(days=lookback_days)
+                options["start"] = max(last, stored[date_col].min()).date()
         fresh = self._fetch(report, options)
+        if not stored.empty and not fresh.empty:
+            if tidy:
+                self._refuse_twin(stored, fresh, spec, str(path))
+            fresh = self._add_history(
+                path, report, options, stored, fresh, given="start" in kwargs
+            )
         keys, values, _ = self._key_value(fresh, tidy=tidy)
         result = update_frame(
             path,
