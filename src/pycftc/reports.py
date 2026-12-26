@@ -21,6 +21,13 @@ CODE_COLUMN = "cftc_contract_market_code"
 NAME_COLUMN = "market_and_exchange_names"
 
 
+# The label filters, and the column each is compared with.
+_LABELS = {
+    "commodity": "commodity_name",
+    "subgroup": "commodity_subgroup_name",
+    "group": "commodity_group_name",
+}
+
 # A Socrata dataset id: two groups of four lower-case letters or digits.
 _DATASET_ID = re.compile(r"^[a-z0-9]{4}-[a-z0-9]{4}$")
 

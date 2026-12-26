@@ -150,6 +150,24 @@ def test_cli_update_csv_start_applies_to_header_only_file(
     ) == f"{column},{CODE_COLUMN}\n"
 
 
+@pytest.mark.parametrize("option", ["--commodity", "--group", "--markets"])
+def test_cli_refuses_an_empty_filter(
+    cli: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    option: str,
+) -> None:
+    """This function checks that a filter left empty, as by an unset shell variable, writes no file."""
+    argv = ["pycftc-client", "update-csv", "x.csv", "disaggregated", option, ""]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit) as excinfo:
+        cli_module.main()
+    assert excinfo.value.code == 1
+    assert f"Error: {option[2:]} was given but holds no" in capsys.readouterr().err
+    assert not (tmp_path / "outputs" / "x.csv").exists()
+
+
 def test_split() -> None:
     """This function checks the splitting of multi-value arguments."""
     assert cli_module._split(None) is None

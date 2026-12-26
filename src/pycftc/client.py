@@ -85,9 +85,11 @@ from pycftc.query import (
     _build_where,  # For the SoQL filter
     _codes,  # For market codes
     _distinct_order,  # For paging a distinct select
+    _label_filters,  # For the commodity, subgroup and group filters
 )
 from pycftc.reports import (
     _DATASET_LIST,  # For the dataset listing
+    _LABELS,  # For the columns of the label filters
     CODE_COLUMN,  # For the market code column
     DATE_COLUMN,  # For the report date column
     NAME_COLUMN,  # For the market name column
@@ -667,25 +669,18 @@ class CotClient(BaseClient):
             as_polars (bool): Return a polars DataFrame (needs the ``polars``
                 extra).
 
-        An unknown report, a bad date bound or a search that matches no
-        market raises ``ValueError``; an error answer from the portal raises
-        ``RuntimeError``.
+        An unknown report, a bad date bound, a filter given without a value
+        or a search that matches no market raises ``ValueError``; an error
+        answer from the portal raises ``RuntimeError``.
 
         Returns:
             pd.DataFrame | pl.DataFrame: The rows.
         """
         spec = _resolve(report, combined=combined)
+        labels = _label_filters(commodity=commodity, subgroup=subgroup, group=group)
         codes = self._market_codes(spec, markets, search)
         clause = _build_where(
-            codes,
-            start,
-            end,
-            {
-                "commodity_name": commodity,
-                "commodity_subgroup_name": subgroup,
-                "commodity_group_name": group,
-            },
-            where,
+            codes, start, end, {_LABELS[k]: v for k, v in labels.items()}, where
         )
         params = [("$order", f"{DATE_COLUMN},{CODE_COLUMN}")]
         if clause:

@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Fixed
 
+- An empty `commodity`, `subgroup` or `group` filter (`[]`, `""`, an unset
+  variable in `--commodity "$NAME"`) now raises a `ValueError`, as an empty
+  `markets` does. It was dropped, so the whole table was fetched, and
+  `update_csv` wrote every market into the file. A file updated so holds
+  markets that were not asked for: delete it and fetch it again.
 - The tidy shape called the positions and changes of early grain markets
   `contracts` where the CFTC counts thousand bushels (`contract_units` is
   `(THOUSAND BUSHELS)`), so corn seemed to fall from 1,600,420 to 325,296

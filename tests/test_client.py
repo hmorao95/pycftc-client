@@ -135,6 +135,21 @@ def test_get_data_refuses_empty_markets(client: CotClient, fake: FakeSocrata) ->
     assert fake.calls == []
 
 
+@pytest.mark.parametrize("name", ["commodity", "subgroup", "group"])
+@pytest.mark.parametrize("empty", [[], "", "  ", [""], pd.Series([], dtype=str)])
+def test_get_data_refuses_empty_filters(
+    client: CotClient, fake: FakeSocrata, tmp_path: Path, name: str, empty: Any
+) -> None:
+    """This function checks that an empty label filter raises instead of fetching the whole table."""
+    path = tmp_path / "x.csv"
+    with pytest.raises(ValueError, match=f"{name} was given but holds no value"):
+        client.get_data("legacy", **{name: empty})
+    with pytest.raises(ValueError, match=f"{name} was given"):
+        client.update_csv(path, "legacy", **{name: empty})
+    assert fake.calls == []
+    assert not path.exists()
+
+
 def test_get_data_rejects_bad_payload(client: CotClient, fake: FakeSocrata) -> None:
     """This function checks that get_data rejects a bad payload."""
     fake.rows["72hh-3qpy"] = {"error": True}

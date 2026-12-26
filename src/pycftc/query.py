@@ -116,6 +116,33 @@ def _in_clause(column: str, values: Sequence[str], *, ignore_case: bool) -> str:
     return f"{column} IN ({', '.join(_quote(v) for v in values)})"
 
 
+def _label_filters(**filters: object) -> dict[str, list[str]]:
+    """
+    This function normalises the label filters (``commodity``, ``subgroup``, ``group``).
+
+    Args:
+        **filters (object): Each filter's value or values; ``None`` when not
+            given.
+
+    Returns:
+        dict[str, list[str]]: The upper-case values of each filter given.
+
+    Raises:
+        ValueError: If a filter is given but holds no value, which would
+            otherwise fetch every market.
+    """
+    given = {
+        name: [v.upper() for v in _as_list(values)]
+        for name, values in filters.items()
+        if values is not None
+    }
+    for name, wanted in given.items():
+        if not wanted:
+            msg = f"{name} was given but holds no value; pass None for every market."
+            raise ValueError(msg)
+    return given
+
+
 def _build_where(
     codes: Sequence[str] | None,
     start: str | dt.date | None,
