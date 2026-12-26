@@ -125,7 +125,13 @@ because the next `uv run` reads `.python-version` and rebuilds `.venv` on 3.12.
   `cftc_contract_market_code`: checked unique in all four families with a
   `$group`/`$having count(*)>1` query. The `id` column is `YYMMDD` + code +
   `F`/`C`.
-- Markets are renamed but keep their code (`CRUDE OIL, LIGHT SWEET` became
+- Six grain markets changed code between 30 December 1997 and 6 January 1998,
+  in the legacy tables only: `001601` to `001602`, `001611` to `001612`,
+  `001621` to `001626`, `002601` to `002602`, `004601` to `004603` and `005601`
+  to `005602`. The old codes are in thousand bushels, the new ones in contracts
+  of 5,000 bushels. The package joins neither codes nor figures; the README
+  tells how.
+- Other markets are renamed but keep their code (`CRUDE OIL, LIGHT SWEET` became
   `WTI-PHYSICAL` in February 2022), so `search` resolves names to codes
   through `markets()` before filtering. ICE Brent is not in the COT; the
   Brent contract there is NYMEX `BRENT LAST DAY` (`06765T`).

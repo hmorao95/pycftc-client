@@ -14,7 +14,8 @@ from dataclasses import dataclass  # For the immutable Dataset record
 #: The report date (the Tuesday the positions are as of).
 DATE_COLUMN = "report_date_as_yyyy_mm_dd"
 
-#: The CFTC contract market code, stable across a market's renames.
+#: The CFTC contract market code, stable across a market's renames (but six
+#: grain markets got a new one in January 1998).
 CODE_COLUMN = "cftc_contract_market_code"
 
 #: The market and exchange name as published that week.

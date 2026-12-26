@@ -33,8 +33,9 @@ wrapper handles its habits for you:
   histories automatically.
 - Filters by market code, market-name search, commodity, subgroup, group and
   report dates. Market names change (`CRUDE OIL, LIGHT SWEET` became
-  `WTI-PHYSICAL` in 2022) but codes do not, so a name search resolves to
-  codes and returns a market's **whole history**.
+  `WTI-PHYSICAL` in 2022) but the code stays, so a name search resolves to
+  codes and returns a market's **whole history**. The exception is six grain
+  markets, which got [new codes in January 1998](#grain-codes-before-1998).
 - Returns the wide frame as the CFTC publishes it (one row per market and
   week, numbers as numbers), or a **tidy long frame** with the measure, trader
   category, side (long, short, spread) and crop year decoded from the CFTC's
@@ -189,6 +190,30 @@ Some codes for energy and agricultural markets:
 
 ICE Futures Europe's Brent contract is not in the COT reports (the UK
 regulator oversees it); use NYMEX Brent or ICE's own Commitments of Traders.
+
+#### Grain codes before 1998
+
+In January 1998 the CFTC gave six grain markets new codes, so `legacy` data
+before 6 January 1998 are under another code (the other reports begin later):
+
+| Market | Until 30 December 1997 | Since 6 January 1998 |
+|---|---|---|
+| Wheat (CBOT) | `001601` | `001602` |
+| Wheat (Kansas City) | `001611` | `001612` |
+| Wheat (Minneapolis) | `001621` | `001626` |
+| Corn (CBOT) | `002601` | `002602` |
+| Oats (CBOT) | `004601` | `004603` |
+| Soybeans (CBOT) | `005601` | `005602` |
+
+A search by the present name (`wheat-srw`) finds the new code only. Ask for both
+codes to get the whole history, and **divide the positions and changes under the
+old code by five** before joining them: they are in thousand bushels, the new ones
+in contracts of 5,000 bushels.
+
+```python
+corn = cot.legacy(["002601", "002602"], tidy=True)
+corn.loc[corn["unit"] == "thousand bushels", "value"] /= 5
+```
 
 ### What the columns measure
 

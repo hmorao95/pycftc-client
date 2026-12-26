@@ -501,7 +501,11 @@ class CotClient(BaseClient):
         The CFTC renames markets (``CRUDE OIL, LIGHT SWEET`` became
         ``WTI-PHYSICAL`` in 2022) but keeps their code, so each code gets its
         latest name plus every name it has had (``names``), and the search
-        looks through all of them.
+        looks through all of them. Six grain markets are an exception: they
+        got a new code in January 1998 (corn ``002601`` became ``002602``), so
+        the legacy report has their earlier years under another code, in
+        thousand bushels instead of contracts of 5,000 bushels. The README
+        lists the codes.
 
         ``commodity``, ``subgroup`` and ``group`` are the code's latest too.
         The CFTC publishes some markets without a subgroup and group, such as
@@ -727,7 +731,8 @@ class CotClient(BaseClient):
             end (str | dt.date | None): Inclusive last report date.
             search (str | Iterable[str] | None): Market-name searches, resolved
                 to codes through :meth:`markets` so renamed markets keep their
-                whole history.
+                whole history (six grain markets had another code before
+                January 1998: see :meth:`markets`).
             commodity (str | Iterable[str] | None): Commodity names
                 (``"CRUDE OIL"``, ``"WHEAT"``), ignoring case. A market belongs
                 to the commodity, subgroup and group that :meth:`markets`

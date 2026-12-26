@@ -86,6 +86,15 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   fetched again:** run `update_csv` once with `start` set to the first date of
   the file. Wide files, and files that begin later, are not concerned.
 
+### Documentation
+
+- The README and the docstrings said that market codes never change, so that a
+  search returns the whole history. Six grain markets of the legacy report got
+  new codes in January 1998 (corn `002601` became `002602`): their years 1986 to
+  1997 are under the old code, in thousand bushels. The README now lists the
+  codes and says how to join them. No stored file is wrong; one meant to hold
+  these years needs the old code too, with its figures divided by five.
+
 ## [0.3.0] - 2026-12-24
 
 ### Changed
