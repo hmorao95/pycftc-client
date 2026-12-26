@@ -7,7 +7,7 @@ may find it useful too.
 
 `pycftc-client` is a small, typed Python wrapper for the CFTC Commitments of
 Traders (COT) reports, served by the CFTC Public Reporting Environment
-(`publicreporting.cftc.gov`, a Socrata site): weekly open interest of U.S.
+(`publicreporting.cftc.gov`, a Socrata site): the open interest of U.S.
 futures markets by trader category, in the legacy, disaggregated, Traders in
 Financial Futures (TFF) and supplemental (commodity index traders) reports,
 futures only or combined with options. The import package is `pycftc`. It
@@ -27,9 +27,11 @@ Layout:
   - `reports.py`: `Dataset`, `DATASETS`, `REPORTS` and the shared columns.
   - `fields.py`: `Field`, `UNITS` and `parse_field`.
   - `query.py`: SoQL filters, date bounds and `$where`.
+  - `labels.py`: the commodity, subgroup and group of each market, and the
+    markets that a filter on them chooses.
   - `frames.py`: typed frames and the tidy shape.
-  - `incremental.py`: the last stored date and compared columns of
-    `update_csv`.
+  - `incremental.py`: what a stored extract holds (dates, markets, which
+    table) and the compared columns of `update_csv`.
   - `cli.py`: the Fire CLI, `main()` and `cli()`, the console-script entry
     point (`pycftc-client = "pycftc.cli:cli"`).
   - `__main__.py` enables `python -m pycftc`.
@@ -119,14 +121,31 @@ because the next `uv run` reads `.python-version` and rebuilds `.venv` on 3.12.
   `yw9f-hn96` (all from 2006-06-13); supplemental CIT `4zgm-a668` (combined
   only, from 2006-01-03). A futures-only table and its combined twin have the
   same columns.
-- Rows are keyed by report date (`report_date_as_yyyy_mm_dd`, the Tuesday) and
+- Reports were weekly (Tuesday's positions, published on Friday) until 8
+  December 2026. Since 16 December 2026 they come out twice a week, Monday's
+  positions on Wednesday and Wednesday's on Friday (CFTC press release 9336-26).
+  `change` columns count from the previous report, and `yyyy_report_week_ww`
+  counts reports. No code may assume seven days or a Tuesday.
+- Rows are keyed by report date (`report_date_as_yyyy_mm_dd`) and
   `cftc_contract_market_code`: checked unique in all four families with a
   `$group`/`$having count(*)>1` query. The `id` column is `YYMMDD` + code +
   `F`/`C`.
-- Markets are renamed but keep their code (`CRUDE OIL, LIGHT SWEET` became
+- Six grain markets changed code between 30 December 1997 and 6 January 1998,
+  in the legacy tables only: `001601` to `001602`, `001611` to `001612`,
+  `001621` to `001626`, `002601` to `002602`, `004601` to `004603` and `005601`
+  to `005602`. The old codes are in thousand bushels, the new ones in contracts
+  of 5,000 bushels. The package joins neither codes nor figures; the README
+  tells how.
+- Other markets are renamed but keep their code (`CRUDE OIL, LIGHT SWEET` became
   `WTI-PHYSICAL` in February 2022), so `search` resolves names to codes
   through `markets()` before filtering. ICE Brent is not in the COT; the
   Brent contract there is NYMEX `BRENT LAST DAY` (`06765T`).
+- Labels are not constant per code: commodity names change (rice is `COAL`
+  until July 1995; 81 of 974 legacy codes had more than one), and some legacy
+  and TFF markets have no subgroup and group in any row (the E-mini S&P 500
+  among them; the two are empty together). `labels.py` resolves both from the
+  market listing: the text condition goes to the portal, with the codes it
+  would miss (`OR ... IN`) and those it would wrongly bring (`NOT IN`).
 - Every value is text; empty cells are left out of a row. Codes carry padding
   (`"067 "`, `"CBT "`), trimmed by `_typed`.
 - Field names are irregular: misspellings (`noncomm_postions_spread_all`,
@@ -172,7 +191,7 @@ time.
 - **No disk cache**: the client does not store the portal's answers on disk
   (the owner removed the cache on 2026-12-05). Do not add one back. The
   in-memory, per-client memos of table metadata (`_meta`) and market listings
-  (`_markets`) stay: they save repeat requests within one client.
+  (`_listings`, `_markets`) stay: they save repeat requests within one client.
 - **Imports**: this package never imports fire directly; wrapkit's CLI helpers
   import it lazily.
 
@@ -184,9 +203,9 @@ time.
   budget (autouse `throttle_sleeps`); `cli_logger_fixture` removes the CLI's
   log handlers after each test.
 - Feed the fake Socrata service in `tests/fakes.py` (`FakeSocrata.request`,
-  which applies the market-code and date parts of `$where` and pages the
-  fixtures) by monkeypatching `CotClient._request` (the `client` fixture), or
-  pass a `FakeSession`.
+  which applies the client's own filters in `$where` and pages the fixtures)
+  by monkeypatching `CotClient._request` (the `client` fixture), or pass a
+  `FakeSession`. `_made_up` makes up the rows of a market.
 - New fixtures: trim live answers to a few rows; keep them small.
 - CLI tests drive fire directly: `fire.Fire(cli._Cli, command=[...])`; they
   patch `pycftc.cli.CotClient`.

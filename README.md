@@ -20,8 +20,8 @@ A small, typed Python wrapper for the
 [Commitments of Traders](https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm)
 (COT) reports of the U.S. Commodity Futures Trading Commission (CFTC).
 
-Every Friday the CFTC publishes, for each U.S. futures market, the open
-interest as of the Tuesday before, broken down by trader category: commercials
+Twice a week (once a week until December 2026) the CFTC publishes, for each U.S.
+futures market, the open interest broken down by trader category: commercials
 and non-commercials; producers and merchants, swap dealers and managed money;
 dealers, asset managers and leveraged funds; index traders. Its Public
 Reporting Environment serves the reports through a keyless Socrata API. This
@@ -33,10 +33,11 @@ wrapper handles its habits for you:
   histories automatically.
 - Filters by market code, market-name search, commodity, subgroup, group and
   report dates. Market names change (`CRUDE OIL, LIGHT SWEET` became
-  `WTI-PHYSICAL` in 2022) but codes do not, so a name search resolves to
-  codes and returns a market's **whole history**.
+  `WTI-PHYSICAL` in 2022) but the code stays, so a name search resolves to
+  codes and returns a market's **whole history**. The exception is six grain
+  markets, which got [new codes in January 1998](#grain-codes-before-1998).
 - Returns the wide frame as the CFTC publishes it (one row per market and
-  week, numbers as numbers), or a **tidy long frame** with the measure, trader
+  report, numbers as numbers), or a **tidy long frame** with the measure, trader
   category, side (long, short, spread) and crop year decoded from the CFTC's
   irregular field names, plus units.
 - Lists the markets of each report with every name they have had, and the
@@ -116,7 +117,12 @@ cot.update_csv("energy.csv", "disaggregated", markets=["067651", "023651"], tidy
 
 A single string is one value; pass a list for several. Filters combine with
 AND; `search` and `markets` together keep the searched markets among those
-codes.
+codes. A filter given without a value (`[]`, `""`) or that no market meets raises
+a `ValueError`.
+
+`start` and `end` are inclusive periods: a year (`2024`), a quarter (`2024-Q2`),
+a month (`2024-06`) or a day (`2024-06-04`). A date with two readings, such as
+`01/11/2026`, is refused.
 
 `query` pages through the rows in a fixed order: the one you pass, else the
 `group` columns or the row id. A `select` that starts with `distinct` is ordered
@@ -151,13 +157,42 @@ reads any of them by family name, table key or Socrata id.
 In the supplemental report the commercial and non-commercial categories leave
 the index traders out (the CFTC's `NoCIT` columns); its totals include them.
 
+### Report dates
+
+The report date is the day the positions are as of. Until 8 December 2026 the
+reports came out once a week, on Fridays, with the positions of the Tuesday
+before (now and then another day). Since 16 December 2026 the CFTC [publishes all
+of them twice a week](https://www.cftc.gov/PressRoom/PressReleases/9336-26):
+Monday's positions on Wednesday and Wednesday's on Friday. So from the report of
+14 December 2026 on
+
+- a market has two rows a week; for a weekly series choose one report per week;
+- `change` covers the two or five days since the previous report, not a week;
+- the CFTC's `yyyy_report_week_ww` counts reports, not weeks (14, 16 and
+  21 December 2026 are "weeks" 50, 51 and 52).
+
+The legacy report was not weekly in its first years either: it has 437 reports
+for 1986 to 1997.
+
 ### Markets
 
 `markets(report, search, commodity, subgroup, group)` returns one row per
 CFTC contract market code: `market_code`, the latest `market` name,
 `commodity`, `subgroup`, `group`, `first_date`, `last_date`, `reports` (the
-number of weekly reports) and `names` (every name the code has had, newest
+number of reports) and `names` (every name the code has had, newest
 first). `search` matches any of those names or the code, ignoring case.
+
+A market belongs to the `commodity`, `subgroup` and `group` listed here, with
+its whole history, also when these filter the data. They are the latest: the
+CFTC changes commodity names now and then (rice was listed under `COAL` until
+July 1995). It publishes some markets without a subgroup and group, such as
+the E-mini S&P 500 in the legacy and TFF reports; these get the ones of the
+other markets of their commodity. Where that does not settle it, both stay
+empty, and a warning names the market when a `subgroup` or `group` filter
+leaves it out; ask for it by its code. In the rows the labels are as published,
+so they may differ from the listing; `where="commodity_name = 'COAL'"` chooses
+by the name in the row. A market that ended under a wrong name keeps it: rough
+rice from 1986 to September 1994 (`039781`) is listed under `COAL`.
 
 Some codes for energy and agricultural markets:
 
@@ -175,6 +210,32 @@ Some codes for energy and agricultural markets:
 ICE Futures Europe's Brent contract is not in the COT reports (the UK
 regulator oversees it); use NYMEX Brent or ICE's own Commitments of Traders.
 
+#### Grain codes before 1998
+
+In January 1998 the CFTC gave six grain markets new codes, so `legacy` data
+before 6 January 1998 are under another code (the other reports begin later):
+
+| Market | Until 30 December 1997 | Since 6 January 1998 |
+|---|---|---|
+| Wheat (CBOT) | `001601` | `001602` |
+| Wheat (Kansas City) | `001611` | `001612` |
+| Wheat (Minneapolis) | `001621` | `001626` |
+| Corn (CBOT) | `002601` | `002602` |
+| Oats (CBOT) | `004601` | `004603` |
+| Soybeans (CBOT) | `005601` | `005602` |
+
+A search by the present name (`wheat-srw`) finds the new code only. Ask for both
+codes to get the whole history, and **divide the positions and changes under the
+old code by five** before joining them: they are in thousand bushels, the new ones
+in contracts of 5,000 bushels. This holds for these six codes, not for every
+market in thousand bushels: a contract of mini soybeans (`005603`, in that unit
+until April 2010) is 1,000 bushels.
+
+```python
+corn = cot.legacy(["002601", "002602"], tidy=True)
+corn.loc[corn["unit"] == "thousand bushels", "value"] /= 5
+```
+
 ### What the columns measure
 
 `parse_field(name)` decodes a CFTC field name into a `Field` of `measure`,
@@ -182,8 +243,8 @@ regulator oversees it); use NYMEX Brent or ICE's own Commitments of Traders.
 
 | `measure` | What | `unit` |
 |---|---|---|
-| `positions` | contracts held (open interest when `category` is `all`) | `contracts` |
-| `change` | change in positions since the week before | `contracts` |
+| `positions` | contracts held (open interest when `category` is `all`) | `contracts` (early grains: `thousand bushels`) |
+| `change` | change in positions since the previous report | as `positions` |
 | `pct_of_oi` | percent of open interest | `percent` |
 | `traders` | number of reportable traders | `traders` |
 | `concentration_gross`, `concentration_net` | percent of open interest held by the largest four (`top_4`) or eight (`top_8`) traders | `percent` |
@@ -193,7 +254,11 @@ regulator oversees it); use NYMEX Brent or ICE's own Commitments of Traders.
 crop year; for markets without crop years `old` usually repeats `all` and
 `other` is zero).
 Contract sizes differ by market: see the wide frame's `contract_units`
-(`(CONTRACTS OF 1,000 BARRELS)`).
+(`(CONTRACTS OF 1,000 BARRELS)`). In some grain markets of earlier years the
+CFTC counts thousand bushels instead of contracts (`(THOUSAND BUSHELS)`), among
+them corn and wheat in the legacy report until December 1997. The figures stay
+as published; the tidy shape gives those positions and changes the unit
+`thousand bushels`.
 
 ## Output shapes
 
@@ -202,7 +267,7 @@ Contract sizes differ by market: see the wide frame's `contract_units`
 The default frame is one row per market and report date, as the CFTC
 publishes it: every field under its CFTC name in lower case (misspellings
 included, such as `noncomm_postions_spread_all`), measures as float64,
-`report_date_as_yyyy_mm_dd` (the Tuesday the positions are as of) as a
+`report_date_as_yyyy_mm_dd` (the day the positions are as of) as a
 timestamp, codes trimmed. Rows are sorted by date, then market code.
 
 ### Tidy output
@@ -212,10 +277,10 @@ timestamp, codes trimmed. Rows are sorted by date, then market code.
 | Column | Holds |
 |---|---|
 | `date` | the report date (`datetime64[ns]`) |
-| `market_code`, `market` | the CFTC contract market code and the name published that week |
+| `market_code`, `market` | the CFTC contract market code and the name in that report |
 | `measure`, `category`, `side`, `crop` | what the value measures (see above) |
 | `value` | float; empty cells are dropped |
-| `unit` | `contracts`, `percent` or `traders` |
+| `unit` | `contracts`, `percent` or `traders`; `thousand bushels` in some grain markets of earlier years |
 
 Rows are sorted by market code, measure, category, side and crop, then date,
 so a market's series stays together across renames.
@@ -230,13 +295,23 @@ report methods returns a `polars.DataFrame`, with or without `tidy`.
 `update_csv(path, report, ...)` keeps a CSV of any report, wide or tidy. The
 first run writes the full extract (from `start`, if given); later runs
 re-fetch from `lookback_days` (28 by default) before the last stored report
-date, upsert on the report date and market code (in the tidy shape also
+date (never from before the first one), upsert on the report date and market code (in the tidy shape also
 measure, category, side and crop) and leave the file untouched when nothing
-changed. It returns only the new or revised rows. The update is wrapkit's
+changed. It returns only the new or revised rows. A market that the file does
+not hold yet, added to `markets` or new to a search, commodity or group, is
+fetched from the file's first date, also if it has ended since; for its earlier
+reports run the update once from Python with an earlier `start`. An explicit `start` wins over both rules, and
+a warning names the new markets whose history it cuts. The update is wrapkit's
 `update_frame`: the file is sorted by that key (the date last in the tidy
-shape) and has the same bytes on every run. Use the same filters and shape on
-every run: a stored file with other columns raises
-`wrapkit.incremental.SchemaChangeError` instead of mixing rows.
+shape) and has the same bytes on every run.
+
+Use the same report, `combined`, shape and filters on every run. A stored file
+with other columns raises `wrapkit.incremental.SchemaChangeError` instead of
+mixing rows. A file of another report, or of futures only when `combined=True`
+is asked for (and the other way round), raises a `ValueError`. A tidy row does
+not say whether it is combined: the open interest of the weeks fetched again
+tells it, so figures of the other table further back in a file go unseen.
+
 `new_observations(existing, report, ...)` returns that delta for a
 DataFrame or CSV path without writing anything.
 
@@ -282,8 +357,8 @@ A faster rate raises `RateLimitError` (`from pycftc import RateLimitError`);
 
 A 429, 500, 502, 503 or 504 answer or a dropped connection is retried with
 exponential back-off (`max_retries`); a numeric `Retry-After` is waited out in
-full (up to 120 s; a longer one is not retried). The reports come out on
-Fridays at 3:30 pm Eastern with positions as of the Tuesday before (holidays
+full (up to 120 s; a longer one is not retried). The reports come out at 3:30 pm
+Eastern on Wednesdays and Fridays (see "Report dates" above; holidays
 shift the schedule).
 
 ## Command line
@@ -363,8 +438,10 @@ src/pycftc/
                        category, side and crop year (no HTTP).
   frames.py            Typing Socrata rows into DataFrames and the tidy long
                        shape (no HTTP).
-  incremental.py       Incremental CSV updates: the last stored date and the
+  incremental.py       Incremental updates: what a stored extract holds and the
                        compared columns (no HTTP).
+  labels.py            The commodity, subgroup and group of markets, and the
+                       filters on them (no HTTP).
   query.py             Building SoQL queries: filters, date bounds and the
                        `$where` clause (no HTTP).
   reports.py           The registry of the Commitments of Traders tables on the
@@ -384,6 +461,8 @@ tests/
   test_incremental.py  Tests for `pycftc.incremental`.
   test_init.py         Tests for `pycftc` itself: the version and the public
                        names.
+  test_labels.py       Tests for `pycftc.labels`: the commodity, subgroup and
+                       group of markets.
   test_live.py         One live smoke test (opt in with `-m live`).
   test_main.py         Tests for `pycftc.__main__` (`python -m pycftc`).
   test_query.py        Tests for `pycftc.query`: SoQL filters and bounds.

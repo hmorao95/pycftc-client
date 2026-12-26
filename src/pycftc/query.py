@@ -25,6 +25,12 @@ if TYPE_CHECKING:
 # "distinct_n").
 _DISTINCT = re.compile(r"\s*distinct\b(?=\s*\S)", re.IGNORECASE)
 
+# A date that starts with the day or the month: "01/11/2026", "1.11.26".
+_DAY_OR_MONTH_FIRST = re.compile(r"\s*(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})\s*")
+
+# Characters in a CFTC contract market code.
+_CODE_LENGTH = 6
+
 # The alias that ends a selected column: "date_extract_y(d) as year".
 _ALIAS = re.compile(r"\sas\s+(`[^`]+`|\w+)$", re.IGNORECASE)
 
@@ -63,6 +69,24 @@ def _quote(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
+def _refuse_two_readings(text: str) -> None:
+    """
+    This function refuses a date that means one day when read day first and another month first.
+
+    Args:
+        text (str): A date bound.
+
+    Raises:
+        ValueError: If it is such a date, or its year has two digits.
+    """
+    if (m := _DAY_OR_MONTH_FIRST.fullmatch(text)) is None:
+        return
+    first, second, year = int(m[1]), int(m[3]), m[4]
+    if len(year) == 2 or (first != second and max(first, second) <= 12):  # ruff: ignore[magic-value-comparison] - digits, months
+        msg = f"The date {text!r} can be read in two ways; write it as YYYY-MM-DD."
+        raise ValueError(msg)
+
+
 def _bounds(
     start: str | dt.date | None, end: str | dt.date | None
 ) -> tuple[pd.Timestamp | None, pd.Timestamp | None]:
@@ -82,12 +106,16 @@ def _bounds(
         ``upper`` exclusive.
 
     Raises:
-        ValueError: If a bound cannot be parsed or ``start`` is after ``end``.
+        ValueError: If a bound cannot be parsed or can be read in two ways,
+            or if ``start`` is after ``end``.
     """
-    lower = period_start(str(start)) if start is not None else None
-    upper = None
+    lower = upper = None
+    if start is not None:
+        _refuse_two_readings(str(start))
+        lower = period_start(str(start))
     if end is not None:
         text = str(end)
+        _refuse_two_readings(text)
         upper = period_end(text)
         # A day (not a year/quarter/month label) parses to itself: include it.
         if upper == period_start(text) and upper == upper.normalize():
@@ -116,12 +144,41 @@ def _in_clause(column: str, values: Sequence[str], *, ignore_case: bool) -> str:
     return f"{column} IN ({', '.join(_quote(v) for v in values)})"
 
 
+def _label_filters(**filters: object) -> dict[str, list[str]]:
+    """
+    This function normalises the label filters (``commodity``, ``subgroup``, ``group``).
+
+    Args:
+        **filters (object): Each filter's value or values; ``None`` when not
+            given.
+
+    Returns:
+        dict[str, list[str]]: The upper-case values of each filter given.
+
+    Raises:
+        ValueError: If a filter is given but holds no value, which would
+            otherwise fetch every market.
+    """
+    given = {
+        name: [v.upper() for v in _as_list(values)]
+        for name, values in filters.items()
+        if values is not None
+    }
+    for name, wanted in given.items():
+        if not wanted:
+            msg = f"{name} was given but holds no value; pass None for every market."
+            raise ValueError(msg)
+    return given
+
+
 def _build_where(
     codes: Sequence[str] | None,
     start: str | dt.date | None,
     end: str | dt.date | None,
     text_filters: Mapping[str, object],
     where: str | None,
+    also: Mapping[str, Sequence[str]] | None = None,
+    without: Sequence[str] = (),
 ) -> str | None:
     """
     This function combines market codes, date bounds, text filters and raw SoQL into ``$where``.
@@ -133,6 +190,9 @@ def _build_where(
         text_filters (Mapping[str, object]): Column to value(s), matched
             ignoring case; ``None`` values are skipped.
         where (str | None): Extra raw SoQL condition.
+        also (Mapping[str, Sequence[str]] | None): Column of a text filter to
+            the market codes that pass it whatever the column holds.
+        without (Sequence[str]): Market codes to leave out.
 
     Returns:
         str | None: The clause, or ``None`` when there is nothing to filter.
@@ -147,7 +207,14 @@ def _build_where(
         parts.append(f"{DATE_COLUMN} < '{upper.isoformat()}'")
     for column, values in text_filters.items():
         if values is not None and (items := _as_list(values)):
-            parts.append(_in_clause(column, items, ignore_case=True))
+            part = _in_clause(column, items, ignore_case=True)
+            if also and also.get(column):
+                more = _in_clause(CODE_COLUMN, also[column], ignore_case=False)
+                part = f"({part} OR {more})"
+            parts.append(part)
+    if without:
+        left_out = ", ".join(_quote(v) for v in without)
+        parts.append(f"{CODE_COLUMN} NOT IN ({left_out})")
     if where:
         parts.append(f"({where})")
     return " AND ".join(parts) or None
@@ -155,7 +222,10 @@ def _build_where(
 
 def _codes(values: object) -> list[str]:
     """
-    This function normalises market codes (``"067651"``, ``"06765t"``) to upper case.
+    This function normalises market codes (``"067651"``, ``"06765t"``) to the CFTC's form.
+
+    That is upper case and six characters: a code read as a number, by a
+    spreadsheet for example, has lost its leading zeros and gets them back.
 
     Args:
         values (object): One code or several.
@@ -163,7 +233,8 @@ def _codes(values: object) -> list[str]:
     Returns:
         list[str]: The codes.
     """
-    return [v.upper() for v in _as_list(values)]
+    codes = [v.upper() for v in _as_list(values)]
+    return [c.zfill(_CODE_LENGTH) if c.isdigit() else c for c in codes]
 
 
 def _split_columns(text: str) -> list[str]:

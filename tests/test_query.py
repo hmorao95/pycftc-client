@@ -2,6 +2,7 @@
 
 from __future__ import annotations  # For postponed evaluation of annotations
 
+import datetime as dt  # For bounds with a time of day
 from typing import TYPE_CHECKING, Any  # For type hints
 
 import pandas as pd  # For the expected timestamps
@@ -42,6 +43,32 @@ def test_bounds_reject_reversed_and_bad_dates() -> None:
         query._bounds("someday", None)
 
 
+@pytest.mark.parametrize("text", ["01/11/2026", "1.11.2026", "01-11-2026", "13/11/26"])
+def test_bounds_refuse_a_date_with_two_readings(text: str) -> None:
+    """This function checks that day and month are not guessed (1 November was read as 11 January)."""
+    with pytest.raises(ValueError, match=f"date '{text}' .* YYYY-MM-DD"):
+        query._bounds(text, None)
+    with pytest.raises(ValueError, match="YYYY-MM-DD"):
+        query._bounds(None, text)
+
+
+@pytest.mark.parametrize(
+    "day",
+    [
+        dt.date(2026, 10, 27),
+        pd.Timestamp("2026-10-27"),
+        "2026-10-27",
+        "20261027",
+        "27/10/2026",
+        "10/27/2026",
+    ],
+)
+def test_bounds_accept_a_date_with_one_reading(day: Any) -> None:
+    """This function checks that a day in a form that means one day only is covered whole."""
+    whole = (pd.Timestamp("2026-10-27"), pd.Timestamp("2026-10-28"))
+    assert query._bounds(day, day) == whole
+
+
 def test_build_where() -> None:
     """This function checks that _build_where combines codes, dates, text filters and raw SoQL."""
     clause = query._build_where(
@@ -58,6 +85,15 @@ def test_build_where() -> None:
         "AND upper(commodity_name) IN ('CRUDE OIL') AND (open_interest_all > 0)"
     )
     assert query._build_where(None, None, None, {}, None) is None
+    # Markets to add to a text filter, and markets to leave out.
+    also = {"x": ["1"], "y": []}
+    assert query._build_where(
+        None, None, None, {"x": "a", "y": "b"}, "c > 1", also, ["2", "3"]
+    ) == (
+        "(upper(x) IN ('A') OR cftc_contract_market_code IN ('1')) "
+        "AND upper(y) IN ('B') AND cftc_contract_market_code NOT IN ('2', '3') "
+        "AND (c > 1)"
+    )
     assert (
         query._in_clause("market_and_exchange_names", ["O'Brien"], ignore_case=True)
         == "upper(market_and_exchange_names) IN ('O''BRIEN')"
@@ -71,6 +107,8 @@ def test_as_list_and_codes() -> None:
     assert query._as_list(" ") == []
     assert query._as_list(67651) == ["67651"]
     assert query._codes(["06765t", "067651"]) == ["06765T", "067651"]
+    # A code read as a number lost its leading zero; every code has six characters.
+    assert query._codes([67651, "2602"]) == ["067651", "002602"]
 
 
 @pytest.mark.parametrize(

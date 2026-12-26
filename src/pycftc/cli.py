@@ -77,11 +77,14 @@ def _main_columns(frame: pd.DataFrame) -> list[str]:
 _BOOL_FLAGS = ("tidy", "combined")
 
 # CLI arguments kept as typed: python-fire would read ``002602`` as invalid
-# Python, ``067651,023651`` as a tuple and ``1234-5678`` as a subtraction.
+# Python, ``067651,023651`` as a tuple, ``1234-5678`` as a subtraction and
+# ``2026.10`` as the number 2026.1.
 _RAW_TEXT_ARGS = (
     "report",
     "dataset",
     "markets",
+    "start",
+    "end",
     "search",
     "commodity",
     "subgroup",

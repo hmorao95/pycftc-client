@@ -7,6 +7,111 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Changed
+
+- `update_csv` and `new_observations` refuse, with a `ValueError`, a stored
+  extract of another report or of the report's other table (futures only
+  against `combined`). It names both and says what to do.
+- `get_data` (and the report methods, exports and updates built on it) with a
+  `commodity`, `subgroup` or `group` that no market has now raises a
+  `ValueError`, as a `search` without a match does, instead of returning an
+  empty frame. The message names the new commodity name where the CFTC changed
+  it. Report dates without data still give an empty frame. These filters now
+  read the market listing first: one more request per client and table.
+
+### Fixed
+
+- `group` and `subgroup` left out markets that the CFTC publishes without a
+  subgroup and group: the E-mini S&P 500 (`13874A`), the Nasdaq and Dow Jones
+  minis, the Micro E-minis and several digital assets in the legacy and TFF
+  reports, so `tff(group="financial instruments")` missed the largest stock
+  index markets.
+  Such a market now gets the subgroup and group that the other markets of its
+  commodity have, in `markets()` as well; the rows themselves stay as
+  published, with empty cells. Where that does not settle it, as in a few
+  new digital-asset and single-company markets, the market is left out and a
+  warning names it.
+- `commodity` compared the name in each row, so a market whose commodity name
+  the CFTC changed lost the part of its history under the other name, and
+  brought it into the other commodity: rice (`039601`) is listed under `COAL`
+  until July 1995, and the credits and carbon markets left `POLLUTION` in July
+  2026. A market now belongs to its latest commodity name, the one
+  `markets()` shows, with its whole history; a warning names the markets that
+  an older name leaves out. A market that ended under a wrong name keeps it:
+  the rough rice contract of 1986 to September 1994 (`039781`) is still under
+  `COAL` and has to be asked for by its code. For the rows that carry a name,
+  as these filters chose them before, use `where="commodity_name = 'COAL'"`.
+
+  All releases so far have both faults. **Files to fetch again:** legacy and
+  TFF files made with `group` or `subgroup` that should hold financial markets,
+  and files made with a `commodity` whose name the CFTC changed. To see whether
+  a file is one of them, compare its markets, their first dates and numbers of
+  reports with `markets(report, group=...)` or `markets(report, commodity=...)`.
+  Run `update_csv` once from Python with `start` set to the date from which the
+  file should run, which adds the missing rows. The first date in the file may be
+  too late for that: a file of rice begins on 1 August 1995, the day of the new
+  name.
+  A file with rows of a market that belongs elsewhere (rice in a file of coal)
+  must be deleted and fetched again. Use the present commodity name in later
+  updates.
+- `update_csv` stored only the look-back (28 days) of a market that the file did
+  not hold yet, whether it was added to `markets` or came in through a search,
+  commodity or group, and later runs never filled the gap; one whose last report
+  is older it did not store at all. It now fetches such a market from the file's
+  first date, and says so in the log. With an explicit
+  `start` it keeps to that date, and a warning names the markets. All releases
+  so far have the fault. **Files to complete:** those to which a market was
+  added after the first run; compare the first date of each market, and run
+  `update_csv` once from Python with `start` set to the first date of the file.
+- `update_csv` replaced the last weeks of a file by figures of another kind when
+  one run left out `combined=True`, or added it, and in the tidy shape also when
+  it named another report: the columns are the same, so nothing stopped it (see
+  Changed). In the wide shape `futonly_or_combined` shows such rows; in the tidy
+  shape nothing does, and an update sees them only in the weeks it fetches
+  again. **A file that was once updated so must be deleted and fetched again.**
+- A second, identical `update_csv` no longer adds reports from before the first
+  date of a file that is shorter than the look-back.
+- A date with two readings, such as `01/11/2026`, now raises a `ValueError` that
+  asks for `YYYY-MM-DD`. It was read month first (11 January), while
+  `30/11/2026` was read day first. On the command line `--start 2026.10` is
+  October, not January. **Files made with such dates** may cover other weeks than
+  meant; fetch them again with the date written as `YYYY-MM-DD`.
+- A market code given as a number (`67651`) gets its leading zero back
+  (`067651`); it was sent without.
+- An empty `commodity`, `subgroup` or `group` filter (`[]`, `""`, an unset
+  variable in `--commodity "$NAME"`) now raises a `ValueError`, as an empty
+  `markets` does. It was dropped, so the whole table was fetched, and
+  `update_csv` wrote every market into the file. A file updated so holds
+  markets that were not asked for: delete it and fetch it again.
+- The tidy shape called the positions and changes of early grain markets
+  `contracts` where the CFTC counts thousand bushels (`contract_units` is
+  `(THOUSAND BUSHELS)`), so corn seemed to fall from 1,600,420 to 325,296
+  contracts in January 1998. The `unit` is now `thousand bushels` for these
+  rows; the values are as published, as before. It concerns the codes
+  `001601`, `001611`, `001621`, `002601`, `004601` and `005601` of the legacy
+  report, which end on 30 December 1997, a few small markets until 2000, and
+  mini soybeans (`005603`) until April 2010. All releases so far have the
+  fault. **Stored tidy files with such rows keep the old unit until these are
+  fetched again**, so an old grain code added to such a file gets the new unit
+  beside the old one: run `update_csv` once from Python with `start` set to the
+  first date of the file, which corrects the unit and no figure. Wide files, and
+  files that begin later, are not concerned.
+
+### Documentation
+
+- The CFTC publishes the reports twice a week since 16 December 2026 (reports of
+  14, 16 and 21 December and so on). The documentation still said weekly, as of
+  Tuesday, and called `change` the change since the week before; it is the
+  change since the previous report, two or five days. The code never assumed a
+  week: stored files are right and need no rebuild. For a weekly series choose one
+  report per week from 14 December 2026.
+- The README and the docstrings said that market codes never change, so that a
+  search returns the whole history. Six grain markets of the legacy report got
+  new codes in January 1998 (corn `002601` became `002602`): their years 1986 to
+  1997 are under the old code, in thousand bushels. The README now lists the
+  codes and says how to join them. No stored file is wrong; one meant to hold
+  these years needs the old code too, with its figures divided by five.
+
 ## [0.3.0] - 2026-12-24
 
 ### Changed

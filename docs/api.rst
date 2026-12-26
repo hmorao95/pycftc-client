@@ -84,6 +84,8 @@ private.
 
 .. automodule:: pycftc.frames
 
+.. automodule:: pycftc.labels
+
 .. automodule:: pycftc.incremental
 
 Command line (``pycftc.cli``)

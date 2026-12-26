@@ -11,15 +11,40 @@ from __future__ import annotations  # For postponed evaluation of annotations
 import re  # For recognising Socrata dataset ids
 from dataclasses import dataclass  # For the immutable Dataset record
 
-#: The report date (the Tuesday the positions are as of).
+#: The report date: the day the positions are as of, a Tuesday until 8 December
+#: 2026 (with few exceptions), a Monday or a Wednesday since.
 DATE_COLUMN = "report_date_as_yyyy_mm_dd"
 
-#: The CFTC contract market code, stable across a market's renames.
+#: The CFTC contract market code, stable across a market's renames (but six
+#: grain markets got a new one in January 1998).
 CODE_COLUMN = "cftc_contract_market_code"
 
-#: The market and exchange name as published that week.
+#: The market and exchange name as published in that report.
 NAME_COLUMN = "market_and_exchange_names"
 
+
+# The label filters, and the column each is compared with.
+_LABELS = {
+    "commodity": "commodity_name",
+    "subgroup": "commodity_subgroup_name",
+    "group": "commodity_group_name",
+}
+
+# The trader categories that only this report family has.
+_CATEGORIES = {
+    "legacy": {"commercial", "noncommercial"},
+    "disaggregated": {"producer_merchant", "swap_dealer", "managed_money"},
+    "tff": {"dealer", "asset_manager", "leveraged_funds"},
+    "supplemental": {
+        "index_traders",
+        "commercial_ex_index",
+        "noncommercial_ex_index",
+    },
+}
+
+# The column that says which table a row is from: "FutOnly" or "Combined"
+# (not in the supplemental report, which is combined only).
+_TABLE_COLUMN = "futonly_or_combined"
 
 # A Socrata dataset id: two groups of four lower-case letters or digits.
 _DATASET_ID = re.compile(r"^[a-z0-9]{4}-[a-z0-9]{4}$")
@@ -161,6 +186,21 @@ def _resolve(report: str, *, combined: bool = False) -> Dataset:
         "or one of their Socrata ids (such as '72hh-3qpy')."
     )
     raise ValueError(msg)
+
+
+def _twin(spec: Dataset) -> Dataset | None:
+    """
+    This function returns the table with the same report and the other choice of ``combined``.
+
+    Args:
+        spec (Dataset): A table.
+
+    Returns:
+        Dataset | None: Its twin; ``None`` for the supplemental report, which
+        has one table.
+    """
+    others = [d for d in DATASETS.values() if d.report == spec.report and d != spec]
+    return others[0] if others else None
 
 
 def _dataset_id(dataset: str) -> str:

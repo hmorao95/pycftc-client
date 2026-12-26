@@ -16,7 +16,7 @@ class Field(NamedTuple):
 
     Attributes:
         measure (str): ``positions`` (contracts held), ``change`` (change in
-            positions since the week before), ``pct_of_oi`` (percent of open
+            positions since the previous report), ``pct_of_oi`` (percent of open
             interest), ``traders`` (number of reportable traders),
             ``concentration_gross`` or ``concentration_net`` (percent of open
             interest held by the largest traders).
@@ -37,7 +37,10 @@ class Field(NamedTuple):
     crop: str
 
 
-#: Unit of each measure of :class:`Field`.
+#: Unit of each measure of :class:`Field`. In the tidy shape ``positions`` and
+#: ``change`` have the unit ``thousand bushels`` instead where the CFTC counts
+#: them so: in grain markets of earlier years, such as corn (``002601``) until
+#: December 1997.
 UNITS: dict[str, str] = {
     "positions": "contracts",
     "change": "contracts",

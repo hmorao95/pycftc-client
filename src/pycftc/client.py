@@ -1,9 +1,10 @@
 """
 This module provides the client for the CFTC Commitments of Traders reports (Socrata API).
 
-Every Friday the U.S. Commodity Futures Trading Commission (CFTC) publishes the
-Commitments of Traders (COT): the open interest of each futures market as of
-the Tuesday before, broken down by trader category. Its Public Reporting
+The U.S. Commodity Futures Trading Commission (CFTC) publishes the Commitments
+of Traders (COT), the open interest of each futures market broken down by trader
+category: every Friday as of the Tuesday before until December 2026, and since
+then on Wednesday as of Monday and on Friday as of Wednesday. Its Public Reporting
 Environment, ``https://publicreporting.cftc.gov``, serves the reports through
 the Socrata (SODA) API: each report is a table with a four-by-four id
 (``72hh-3qpy``) that answers SoQL queries at ``/resource/<id>.json``, returning
@@ -19,12 +20,12 @@ This module hides that behind a small, typed client. :class:`CotClient`:
     report,
   * lists the markets of a report (:meth:`~CotClient.markets`) with every name
     a market code has had, so a search finds a market's whole history,
-  * fetches a report into a typed wide DataFrame, one row per market and week
-    as the CFTC publishes it (:meth:`~CotClient.get_data`, with one helper per
+  * fetches a report into a typed wide DataFrame, one row per market and
+    report as the CFTC publishes it (:meth:`~CotClient.get_data`, with one helper per
     report), filtered by market code, name, commodity, group and dates and
     paged for you,
   * reshapes it to the tidy long shape shared with the other wrappers
-    (``tidy=True``): one row per market, week, measure, trader category, side
+    (``tidy=True``): one row per market, report, measure, trader category, side
     and crop year, decoded from the CFTC's irregular field names
     (:func:`parse_field`),
   * runs any SoQL query (:meth:`~CotClient.query`), writes CSV/Excel/Parquet/
@@ -47,6 +48,7 @@ Example:
 from __future__ import annotations  # For postponed evaluation of annotations
 
 import re  # For trimming Socrata errors and spotting aggregates
+from itertools import batched  # For asking for many markets in parts
 from pathlib import Path  # For the output file paths
 from typing import TYPE_CHECKING, Any, Literal, overload, override  # For type hints
 
@@ -76,23 +78,36 @@ from pycftc.frames import (
     _typed,  # For typing the columns
 )
 from pycftc.incremental import (
-    _last_date,  # For the last stored date
+    _join_markets,  # For adding the history of new markets
     _numeric,  # For the numeric columns
+    _open_interest,  # For telling a report's two tables apart
+    _other_table,  # For refusing a file of the other table
+    _refuse_other_report,  # For refusing a file of another report
+    _stored_rows,  # For what a stored file holds
+)
+from pycftc.labels import (
+    _complete_labels,  # For each market's commodity, subgroup and group
+    _match_labels,  # For the markets that pass the label filters
+    _some,  # For naming markets in a message
 )
 from pycftc.query import (
     _DISTINCT,  # For spotting a distinct select
     _as_list,  # For listing filters
+    _bounds,  # For the first day of a start given
     _build_where,  # For the SoQL filter
     _codes,  # For market codes
     _distinct_order,  # For paging a distinct select
+    _label_filters,  # For the commodity, subgroup and group filters
 )
 from pycftc.reports import (
     _DATASET_LIST,  # For the dataset listing
+    _LABELS,  # For the columns of the label filters
     CODE_COLUMN,  # For the market code column
     DATE_COLUMN,  # For the report date column
     NAME_COLUMN,  # For the market name column
     _dataset_id,  # For a report's Socrata id
     _resolve,  # For resolving a report name
+    _twin,  # For the table a file may hold instead
 )
 
 if TYPE_CHECKING:
@@ -137,6 +152,13 @@ TOKEN_ENVS = ("CFTC_APP_TOKEN", "SODA_APP_TOKEN")
 # Rows per page; Socrata's documented maximum for a single SODA 2 request.
 _PAGE_SIZE = 50_000
 
+
+# The most market codes in one request for the history of new markets, so that
+# its address does not get too long.
+_CODES_PER_REQUEST = 200
+
+# The most markets looked up to tell futures only from combined figures.
+_CODES_COMPARED = 50
 
 # Socrata error messages quote the whole compiled query after "; position:".
 _ERROR_TAIL = re.compile(r";\s*position:.*", re.DOTALL)
@@ -230,8 +252,10 @@ class CotClient(BaseClient):
             max_retries=max_retries,
             session=session,
         )
-        # Per-process memos of table metadata and market listings.
+        # Per-process memos of table metadata and market listings (as
+        # published, one row per code and set of names, and one row per code).
         self._meta: dict[str, dict[str, Any]] = {}
+        self._listings: dict[str, pd.DataFrame] = {}
         self._markets: dict[str, pd.DataFrame] = {}
 
     # ------------------------------------------------------------------ #
@@ -422,10 +446,8 @@ class CotClient(BaseClient):
         """
         if spec.dataset_id in self._markets:
             return self._markets[spec.dataset_id]
-        group = (
-            f"{CODE_COLUMN},{NAME_COLUMN},commodity_name,"
-            "commodity_subgroup_name,commodity_group_name"
-        )
+        listed = [CODE_COLUMN, NAME_COLUMN, *_LABELS.values()]
+        group = ",".join(listed)
         select = (
             f"{group},min({DATE_COLUMN}) as first_date,"
             f"max({DATE_COLUMN}) as last_date,count(*) as reports"
@@ -435,22 +457,22 @@ class CotClient(BaseClient):
             ("$group", group),
             ("$order", f"{CODE_COLUMN},last_date"),
         ]
-        raw = _typed(self._rows(spec.dataset_id, params))
+        raw = _typed(self._rows(spec.dataset_id, params), listed)
         columns = ["market_code", "market", "commodity", "subgroup", "group",
                    "first_date", "last_date", "reports", "names"]  # fmt: skip
         if raw.empty:
+            self._listings[spec.dataset_id] = raw
             return pd.DataFrame(columns=columns)
         raw["reports"] = pd.to_numeric(raw["reports"], errors="coerce")
         raw = raw.sort_values([CODE_COLUMN, "last_date"], kind="stable")
         by_code = raw.groupby(CODE_COLUMN, sort=True)
         latest = by_code.tail(1).set_index(CODE_COLUMN)
+        labels = _complete_labels(raw)
         table = pd.DataFrame(
             {
                 "market_code": latest.index,
                 "market": latest[NAME_COLUMN].to_numpy(),
-                "commodity": latest["commodity_name"].to_numpy(),
-                "subgroup": latest["commodity_subgroup_name"].to_numpy(),
-                "group": latest["commodity_group_name"].to_numpy(),
+                **{name: labels[c].to_numpy() for name, c in _LABELS.items()},
                 "first_date": by_code["first_date"].min().to_numpy(),
                 "last_date": by_code["last_date"].max().to_numpy(),
                 "reports": by_code["reports"].sum().to_numpy(),
@@ -460,6 +482,7 @@ class CotClient(BaseClient):
             },
             columns=columns,
         )
+        self._listings[spec.dataset_id] = raw
         self._markets[spec.dataset_id] = table
         return table
 
@@ -479,7 +502,17 @@ class CotClient(BaseClient):
         The CFTC renames markets (``CRUDE OIL, LIGHT SWEET`` became
         ``WTI-PHYSICAL`` in 2022) but keeps their code, so each code gets its
         latest name plus every name it has had (``names``), and the search
-        looks through all of them.
+        looks through all of them. Six grain markets are an exception: they
+        got a new code in January 1998 (corn ``002601`` became ``002602``), so
+        the legacy report has their earlier years under another code, in
+        thousand bushels instead of contracts of 5,000 bushels. The README
+        lists the codes.
+
+        ``commodity``, ``subgroup`` and ``group`` are the code's latest too.
+        The CFTC publishes some markets without a subgroup and group, such as
+        the E-mini S&P 500 and the Micro E-minis in the legacy and TFF
+        reports. They get those of the other markets of the same commodity
+        when these agree, and stay empty otherwise.
 
         Args:
             report (str): A report family, table key or Socrata id.
@@ -570,6 +603,54 @@ class CotClient(BaseClient):
         _log.info("Search %r matched markets %s", search, ", ".join(found))
         return found
 
+    def _label_exceptions(
+        self,
+        spec: Dataset,
+        labels: Mapping[str, Sequence[str]],
+        codes: Sequence[str] | None,
+    ) -> tuple[dict[str, list[str]], list[str]]:
+        """
+        This method finds the markets that a filter on the published labels gets wrong.
+
+        A market belongs to the commodity, subgroup and group that
+        :meth:`markets` lists, whatever its rows say. A warning names the
+        markets that a caller could expect and does not get.
+
+        Args:
+            spec (Dataset): The table.
+            labels (Mapping[str, Sequence[str]]): The filters given
+                (``commodity``, ``subgroup``, ``group``) and their upper-case
+                values.
+            codes (Sequence[str] | None): The codes already filtered on.
+
+        Returns:
+            tuple[dict[str, list[str]], list[str]]: For each filter's column
+            the codes that pass it whatever their rows say, and the codes to
+            leave out whatever their rows say.
+
+        Raises:
+            ValueError: If no market passes the filters.
+        """
+        if not labels:
+            return {}, []
+        table = self._market_table(spec).set_index("market_code")
+        listing = self._listings[spec.dataset_id]
+        if codes is not None:
+            table = table[table.index.isin(codes)]
+            listing = listing[listing[CODE_COLUMN].isin(codes)]
+        match = _match_labels(listing, table, labels)
+        asked = ", ".join(f"{name} {values}" for name, values in labels.items())
+        if not match.chosen:
+            among = f" among {codes}" if codes is not None else ""
+            why = "; see markets()"
+            if match.reasons:
+                why = f": {'; '.join(match.reasons)}"
+            msg = f"No {spec.key} market{among} has {asked}{why}."
+            raise ValueError(msg)
+        for reason in match.reasons:
+            _log.warning("%s: %s leaves out %s.", spec.key, asked, reason)
+        return match.also, match.without
+
     @overload
     def get_data(
         self,
@@ -631,8 +712,10 @@ class CotClient(BaseClient):
         The default (wide) frame is the report as the CFTC publishes it: one
         row per market and report date, every column under its CFTC field
         name (lower case), measures as float64, the report date
-        (``report_date_as_yyyy_mm_dd``, the Tuesday the positions are as of)
-        as a timestamp. Rows are sorted by date, then market code.
+        (``report_date_as_yyyy_mm_dd``, the day the positions are as of) as a
+        timestamp. Since 14 December 2026 a market has two reports a week, and
+        the ``change`` columns count from the previous report. Rows are sorted
+        by date, then market code.
 
         With ``tidy=True`` the result is the long shape shared with the other
         wrappers: ``date``, ``market_code``, ``market``, ``measure``,
@@ -651,9 +734,15 @@ class CotClient(BaseClient):
             end (str | dt.date | None): Inclusive last report date.
             search (str | Iterable[str] | None): Market-name searches, resolved
                 to codes through :meth:`markets` so renamed markets keep their
-                whole history.
+                whole history (six grain markets had another code before
+                January 1998: see :meth:`markets`).
             commodity (str | Iterable[str] | None): Commodity names
-                (``"CRUDE OIL"``, ``"WHEAT"``), ignoring case.
+                (``"CRUDE OIL"``, ``"WHEAT"``), ignoring case. A market belongs
+                to the commodity, subgroup and group that :meth:`markets`
+                lists, with its whole history, whatever its rows say: the
+                CFTC changes commodity names and leaves some subgroups and
+                groups empty. A warning names the markets for which a
+                subgroup or group is not known.
             subgroup (str | Iterable[str] | None): Commodity subgroups
                 (``"GRAINS"``), ignoring case.
             group (str | Iterable[str] | None): Commodity groups
@@ -667,26 +756,20 @@ class CotClient(BaseClient):
             as_polars (bool): Return a polars DataFrame (needs the ``polars``
                 extra).
 
-        An unknown report, a bad date bound or a search that matches no
-        market raises ``ValueError``; an error answer from the portal raises
+        An unknown report, a bad date bound, a filter given without a value
+        or a search, commodity, subgroup or group that matches no market
+        raises ``ValueError``; an error answer from the portal raises
         ``RuntimeError``.
 
         Returns:
             pd.DataFrame | pl.DataFrame: The rows.
         """
         spec = _resolve(report, combined=combined)
+        labels = _label_filters(commodity=commodity, subgroup=subgroup, group=group)
         codes = self._market_codes(spec, markets, search)
-        clause = _build_where(
-            codes,
-            start,
-            end,
-            {
-                "commodity_name": commodity,
-                "commodity_subgroup_name": subgroup,
-                "commodity_group_name": group,
-            },
-            where,
-        )
+        also, without = self._label_exceptions(spec, labels, codes)
+        texts = {_LABELS[name]: values for name, values in labels.items()}
+        clause = _build_where(codes, start, end, texts, where, also, without)
         params = [("$order", f"{DATE_COLUMN},{CODE_COLUMN}")]
         if clause:
             params.insert(0, ("$where", clause))
@@ -1207,11 +1290,21 @@ class CotClient(BaseClient):
 
         Returns:
             pd.DataFrame: The new (and revised) rows.
+
+        An ``existing`` extract of another report, or of the report's other
+        table (``combined``), raises ``ValueError``.
         """
+        spec = _resolve(report, combined=bool(kwargs.get("combined")))
         tidy = bool(kwargs.get("tidy"))
         fresh = self._fetch(report, kwargs)
         keys, values, date_col = self._key_value(fresh, tidy=tidy)
         prior = read_existing(existing, fresh, _numeric(values))
+        source = "The existing extract"
+        if isinstance(existing, (str, Path)):
+            source = str(existing)
+        _refuse_other_report(prior, prior.columns, spec, source)
+        if tidy:
+            self._refuse_twin(prior, fresh, spec, source)
         new = select_new(
             fresh,
             prior,
@@ -1225,6 +1318,141 @@ class CotClient(BaseClient):
         )
         return new
 
+    def _refuse_twin(
+        self, stored: pd.DataFrame, fresh: pd.DataFrame, spec: Dataset, source: str
+    ) -> None:
+        """
+        This method refuses a tidy extract that holds figures of the report's other table.
+
+        Nothing in a tidy row says whether it is futures only or combined. If
+        the open interest of a stored week differs from the answer, the other
+        table is asked: a stored figure that is its own is not a revision.
+
+        Args:
+            stored (pd.DataFrame): The stored tidy rows.
+            fresh (pd.DataFrame): The tidy rows just fetched.
+            spec (Dataset): The table asked for.
+            source (str): What holds the stored rows, for the message.
+
+        Raises:
+            ValueError: If most of the differing figures are the other
+                table's.
+        """
+        twin = _twin(spec)
+        if twin is None or stored.empty or fresh.empty:
+            return
+        both = pd.concat(
+            {"stored": _open_interest(stored), "fresh": _open_interest(fresh)},
+            axis=1,
+            join="inner",
+        )
+        both = both[both["stored"] != both["fresh"]]
+        if both.empty:
+            return
+        codes = sorted(set(both.index.get_level_values(1)))[:_CODES_COMPARED]
+        dates = both.index.get_level_values(0)
+        other = self.get_data(
+            twin.key, codes, dates.min().date(), dates.max().date(), tidy=True
+        )
+        both = both[both.index.get_level_values(1).isin(codes)]
+        same = _open_interest(other).reindex(both.index).eq(both["stored"])
+        if same.mean() > 0.5:  # ruff: ignore[magic-value-comparison] - most of them
+            raise ValueError(_other_table(spec, source))
+
+    def _ended_markets(
+        self,
+        spec: Dataset,
+        options: Mapping[str, Any],
+        first: pd.Timestamp,
+        known: set[str],
+    ) -> set[str]:
+        """
+        This method finds the markets asked for whose last report is before the look-back.
+
+        The answer of an update cannot show that a file lacks them. The market
+        listing can; it is asked for only when a filter needs it anyway, or a
+        code in ``markets`` is not known.
+
+        Args:
+            spec (Dataset): The table.
+            options (Mapping[str, Any]): The :meth:`get_data` arguments.
+            first (pd.Timestamp): The file's first date.
+            known (set[str]): The codes in the file or in the answer.
+
+        Returns:
+            set[str]: The other codes with a report on or after ``first``.
+        """
+        filters = [options.get(name) for name in ("search", *_LABELS)]
+        filtered = any(values is not None for values in filters)
+        codes = options.get("markets")
+        asked = set() if codes is None else set(_codes(codes))
+        if asked <= known and (asked or not filtered):
+            return set()
+        table = self.markets(spec.key, *filters)
+        if asked:
+            table = table[table["market_code"].isin(asked)]
+        return set(table.loc[table["last_date"] >= first, "market_code"]) - known
+
+    def _add_history(
+        self,
+        path: Path,
+        spec: Dataset,
+        options: Mapping[str, Any],
+        stored: pd.DataFrame,
+        fresh: pd.DataFrame,
+        *,
+        given: bool,
+    ) -> pd.DataFrame:
+        """
+        This method fetches the markets that a file does not hold yet from the file's first date.
+
+        Args:
+            path (Path): The file, for the messages.
+            spec (Dataset): The table.
+            options (Mapping[str, Any]): The :meth:`get_data` arguments of the
+                rows just fetched.
+            stored (pd.DataFrame): The stored rows.
+            fresh (pd.DataFrame): The rows just fetched.
+            given (bool): Whether the caller chose ``start``; it is kept to
+                then, and a warning names the markets it cuts.
+
+        Returns:
+            pd.DataFrame: The rows to store.
+        """
+        date_col, column = DATE_COLUMN, CODE_COLUMN
+        if options.get("tidy"):
+            date_col, column = "date", "market_code"
+        first = stored[date_col].min()
+        begin, _ = _bounds(options["start"], None)
+        if begin is None or begin <= first:
+            return fresh
+        held = set(stored.get(column, []))
+        found = set(fresh[column]) - held
+        if not given:
+            found |= self._ended_markets(spec, options, first, held | found)
+        new = sorted(found)
+        if not new:
+            return fresh
+        if given:
+            _log.warning(
+                "%s: %s new to the file, added from %s only; for their history since "
+                "the file's first date run once with start=%r",
+                path, _some(new), f"{begin:%Y-%m-%d}", f"{first:%Y-%m-%d}",
+            )  # fmt: skip
+            return fresh
+        _log.info(
+            "%s: %s new to the file; fetched from %s, its first date (for "
+            "earlier reports run once with an earlier start)",
+            path, _some(new), f"{first:%Y-%m-%d}",
+        )  # fmt: skip
+        every = dict.fromkeys(("search", *_LABELS))
+        wider = {**options, **every, "start": first.date()}
+        history = [
+            self._fetch(spec.key, {**wider, "markets": codes})
+            for codes in batched(new, _CODES_PER_REQUEST)
+        ]
+        return _join_markets(fresh, history, column)
+
     def update_csv(
         self,
         path: str | Path,
@@ -1233,18 +1461,28 @@ class CotClient(BaseClient):
         **kwargs: Any,
     ) -> pd.DataFrame:
         """
-        This method incrementally updates a CSV with new and revised report weeks.
+        This method incrementally updates a CSV with new and revised reports.
 
         On the first run the full extract is written. Later runs re-fetch only
         from ``lookback_days`` before the last stored report date (the CFTC
-        occasionally corrects recent weeks), then upsert on the key (report
-        date and market code; in the tidy shape also measure, category, side
-        and crop): new rows are appended and changed values overwrite stale
-        ones; stored history is kept. Use the same filters on every run. The
-        update is wrapkit's ``update_frame``: rows are sorted by the key
-        (the date last in the tidy shape), the file has the same bytes on
-        every run, and a stored file with other columns raises
+        occasionally corrects recent weeks), but not from before the first
+        one, then upsert on the key (report date and market code; in the tidy
+        shape also measure, category, side and crop): new rows are appended
+        and changed values overwrite stale ones; stored history is kept. A
+        market that the file does not hold yet (added to ``markets``, or new
+        to a search, commodity or group) is fetched from the file's first
+        date, also if its last report is older than the look-back. The update
+        is wrapkit's ``update_frame``: rows are sorted by the key (the date
+        last in the tidy shape), the file has the same bytes on every run, and
+        a stored file with other columns raises
         ``wrapkit.incremental.SchemaChangeError``.
+
+        Use the same report, ``combined``, ``tidy`` and filters on every run.
+        A file of another report raises ``ValueError``, and so does one of the
+        report's other table (futures only or combined), which has the same
+        columns. In the tidy shape no column names the table: the open
+        interest of the weeks fetched again tells it, so figures of the other
+        table further back in a file are not seen.
 
         Args:
             path (str | Path): CSV to create or update in place.
@@ -1252,19 +1490,36 @@ class CotClient(BaseClient):
             lookback_days (int): Days re-fetched before the last stored date.
             **kwargs (Any): Further :meth:`get_data` arguments (``markets``,
                 ``group``, ``combined``, ``tidy``, ...). An explicit ``start``
-                overrides the look-back.
+                overrides the look-back, also for markets new to the file; a
+                warning names them if it cuts their history.
 
         Returns:
             pd.DataFrame: The rows newly added or revised; empty when the file
             was already up to date.
         """
         path = Path(path)
+        spec = _resolve(report, combined=bool(kwargs.get("combined")))
         tidy = bool(kwargs.get("tidy"))
         date_col = "date" if tidy else DATE_COLUMN
         options = dict(kwargs)
-        if "start" not in options and (last := _last_date(path, date_col)) is not None:
-            options["start"] = (last - pd.Timedelta(days=lookback_days)).date()
+        for name in ("markets", "search", *_LABELS):
+            # Read more than once below, which a generator does not allow.
+            if not isinstance(options.get(name), (str, type(None))):
+                options[name] = _as_list(options[name])
+        stored = _stored_rows(path, date_col)
+        if not stored.empty:
+            header = pd.read_csv(path, nrows=0).columns
+            _refuse_other_report(stored, header, spec, str(path))
+            if "start" not in options:
+                last = stored[date_col].max() - pd.Timedelta(days=lookback_days)
+                options["start"] = max(last, stored[date_col].min()).date()
         fresh = self._fetch(report, options)
+        if not stored.empty:
+            if tidy:
+                self._refuse_twin(stored, fresh, spec, str(path))
+            fresh = self._add_history(
+                path, spec, options, stored, fresh, given="start" in kwargs
+            )
         keys, values, _ = self._key_value(fresh, tidy=tidy)
         result = update_frame(
             path,

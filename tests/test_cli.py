@@ -117,9 +117,9 @@ def test_cli_update_csv(cli: Any, tmp_path: Path, fake: FakeSocrata) -> None:
     )
     status = fire.Fire(cli, command=command)
     assert status.startswith("Wrote 0 new/revised rows")
-    # On later runs the look-back applies, not --start.
+    # On later runs the look-back applies, not --start, up to the first date.
     assert fake.wheres()[-1].endswith(
-        "report_date_as_yyyy_mm_dd >= '2026-09-29T00:00:00'"
+        "report_date_as_yyyy_mm_dd >= '2026-10-20T00:00:00'"
     )
 
 
@@ -148,6 +148,37 @@ def test_cli_update_csv_start_applies_to_header_only_file(
     assert (out / "other.csv").read_text(
         encoding="utf-8"
     ) == f"{column},{CODE_COLUMN}\n"
+
+
+@pytest.mark.parametrize("option", ["--commodity", "--group", "--markets"])
+def test_cli_refuses_an_empty_filter(
+    cli: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    option: str,
+) -> None:
+    """This function checks that a filter left empty, as by an unset shell variable, writes no file."""
+    argv = ["pycftc-client", "update-csv", "x.csv", "disaggregated", option, ""]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit) as excinfo:
+        cli_module.main()
+    assert excinfo.value.code == 1
+    assert f"Error: {option[2:]} was given but holds no" in capsys.readouterr().err
+    assert not (tmp_path / "outputs" / "x.csv").exists()
+
+
+def test_cli_keeps_a_month_as_typed(
+    cli: Any, fake: FakeSocrata, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """This function checks that 2026.10 stays October: as a number it is 2026.1, read as January."""
+    argv = ["pycftc-client", "tff", "--start", "2026.10", "--end", "2026.10"]
+    monkeypatch.setattr(sys, "argv", argv)
+    cli_module.main()
+    assert fake.wheres()[-1] == (
+        "report_date_as_yyyy_mm_dd >= '2026-10-01T00:00:00' "
+        "AND report_date_as_yyyy_mm_dd < '2026-11-01T00:00:00'"
+    )
 
 
 def test_split() -> None:
