@@ -159,6 +159,16 @@ CFTC contract market code: `market_code`, the latest `market` name,
 number of weekly reports) and `names` (every name the code has had, newest
 first). `search` matches any of those names or the code, ignoring case.
 
+A market belongs to the `commodity`, `subgroup` and `group` listed here, with
+its whole history, also when these filter the data. They are the latest: the
+CFTC changes commodity names now and then (rice was listed under `COAL` until
+July 1995). It publishes some markets without a subgroup and group, such as
+the E-mini S&P 500 in the legacy and TFF reports; these get the ones of the
+other markets of their commodity. Where that does not settle it, both stay
+empty, and a warning names the market when a `subgroup` or `group` filter
+leaves it out; ask for it by its code. In the rows the labels are as published,
+so they may differ from the listing.
+
 Some codes for energy and agricultural markets:
 
 | Market | Code |
@@ -369,6 +379,8 @@ src/pycftc/
                        shape (no HTTP).
   incremental.py       Incremental CSV updates: the last stored date and the
                        compared columns (no HTTP).
+  labels.py            The commodity, subgroup and group of markets, and the
+                       filters on them (no HTTP).
   query.py             Building SoQL queries: filters, date bounds and the
                        `$where` clause (no HTTP).
   reports.py           The registry of the Commitments of Traders tables on the
@@ -388,6 +400,8 @@ tests/
   test_incremental.py  Tests for `pycftc.incremental`.
   test_init.py         Tests for `pycftc` itself: the version and the public
                        names.
+  test_labels.py       Tests for `pycftc.labels`: the commodity, subgroup and
+                       group of markets.
   test_live.py         One live smoke test (opt in with `-m live`).
   test_main.py         Tests for `pycftc.__main__` (`python -m pycftc`).
   test_query.py        Tests for `pycftc.query`: SoQL filters and bounds.

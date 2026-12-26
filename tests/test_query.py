@@ -58,6 +58,15 @@ def test_build_where() -> None:
         "AND upper(commodity_name) IN ('CRUDE OIL') AND (open_interest_all > 0)"
     )
     assert query._build_where(None, None, None, {}, None) is None
+    # Markets to add to a text filter, and markets to leave out.
+    also = {"x": ["1"], "y": []}
+    assert query._build_where(
+        None, None, None, {"x": "a", "y": "b"}, "c > 1", also, ["2", "3"]
+    ) == (
+        "(upper(x) IN ('A') OR cftc_contract_market_code IN ('1')) "
+        "AND upper(y) IN ('B') AND cftc_contract_market_code NOT IN ('2', '3') "
+        "AND (c > 1)"
+    )
     assert (
         query._in_clause("market_and_exchange_names", ["O'Brien"], ignore_case=True)
         == "upper(market_and_exchange_names) IN ('O''BRIEN')"

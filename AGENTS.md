@@ -27,6 +27,8 @@ Layout:
   - `reports.py`: `Dataset`, `DATASETS`, `REPORTS` and the shared columns.
   - `fields.py`: `Field`, `UNITS` and `parse_field`.
   - `query.py`: SoQL filters, date bounds and `$where`.
+  - `labels.py`: the commodity, subgroup and group of each market, and the
+    markets that a filter on them chooses.
   - `frames.py`: typed frames and the tidy shape.
   - `incremental.py`: the last stored date and compared columns of
     `update_csv`.
@@ -127,6 +129,12 @@ because the next `uv run` reads `.python-version` and rebuilds `.venv` on 3.12.
   `WTI-PHYSICAL` in February 2022), so `search` resolves names to codes
   through `markets()` before filtering. ICE Brent is not in the COT; the
   Brent contract there is NYMEX `BRENT LAST DAY` (`06765T`).
+- Labels are not constant per code: commodity names change (rice is `COAL`
+  until July 1995; 81 of 974 legacy codes had more than one), and some legacy
+  and TFF markets have no subgroup and group in any row (the E-mini S&P 500
+  among them; the two are empty together). `labels.py` resolves both from the
+  market listing: the text condition goes to the portal, with the codes it
+  would miss (`OR ... IN`) and those it would wrongly bring (`NOT IN`).
 - Every value is text; empty cells are left out of a row. Codes carry padding
   (`"067 "`, `"CBT "`), trimmed by `_typed`.
 - Field names are irregular: misspellings (`noncomm_postions_spread_all`,
@@ -172,7 +180,7 @@ time.
 - **No disk cache**: the client does not store the portal's answers on disk
   (the owner removed the cache on 2026-12-05). Do not add one back. The
   in-memory, per-client memos of table metadata (`_meta`) and market listings
-  (`_markets`) stay: they save repeat requests within one client.
+  (`_listings`, `_markets`) stay: they save repeat requests within one client.
 - **Imports**: this package never imports fire directly; wrapkit's CLI helpers
   import it lazily.
 
@@ -184,8 +192,8 @@ time.
   budget (autouse `throttle_sleeps`); `cli_logger_fixture` removes the CLI's
   log handlers after each test.
 - Feed the fake Socrata service in `tests/fakes.py` (`FakeSocrata.request`,
-  which applies the market-code and date parts of `$where` and pages the
-  fixtures) by monkeypatching `CotClient._request` (the `client` fixture), or
+  which applies the client's own filters in `$where` and pages the
+  fixtures; `_made_up` makes rows of a market up) by monkeypatching `CotClient._request` (the `client` fixture), or
   pass a `FakeSession`.
 - New fixtures: trim live answers to a few rows; keep them small.
 - CLI tests drive fire directly: `fire.Fire(cli._Cli, command=[...])`; they

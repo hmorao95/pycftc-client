@@ -7,8 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Changed
+
+- `get_data` (and the report methods, exports and updates built on it) with a
+  `commodity`, `subgroup` or `group` that no market has now raises a
+  `ValueError`, as a `search` without a match does, instead of returning an
+  empty frame. The message names the new commodity name where the CFTC changed
+  it. These filters now read the market listing first: one more request per
+  client and table.
+
 ### Fixed
 
+- `group` and `subgroup` left out markets that the CFTC publishes without a
+  subgroup and group: the E-mini S&P 500 (`13874A`), the Nasdaq and Dow Jones
+  minis, the Micro E-minis and several digital assets in the legacy and TFF
+  reports, so `tff(group="financial instruments")` missed the largest stock
+  index markets.
+  Such a market now gets the subgroup and group that the other markets of its
+  commodity have, in `markets()` as well; the rows themselves stay as
+  published, with empty cells. Where that does not settle it, as in a few
+  new digital-asset and single-company markets, the market is left out and a
+  warning names it.
+- `commodity` compared the name in each row, so a market whose commodity name
+  the CFTC changed lost the part of its history under the other name, and
+  brought it into the other commodity: rice (`039601`) is listed under `COAL`
+  until July 1995, and the credits and carbon markets left `POLLUTION` in July
+  2026. A market now belongs to its latest commodity name, the one
+  `markets()` shows, with its whole history; a warning names the markets that
+  an older name leaves out.
+
+  All releases so far have both faults. **Files to fetch again:** legacy and
+  TFF files made with `group` or `subgroup` that should hold financial markets,
+  and files made with a `commodity` whose name the CFTC changed. Run
+  `update_csv` once with `start` set to the first date of the file, which adds
+  the missing rows. A file with rows of a market that belongs elsewhere (rice in
+  a file of coal) must be deleted and fetched again. Use the present commodity
+  name in later updates.
 - An empty `commodity`, `subgroup` or `group` filter (`[]`, `""`, an unset
   variable in `--commodity "$NAME"`) now raises a `ValueError`, as an empty
   `markets` does. It was dropped, so the whole table was fetched, and

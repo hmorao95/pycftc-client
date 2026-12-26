@@ -79,7 +79,7 @@ def _holds(row: dict[str, Any], condition: str) -> bool:
         wanted = [v.replace("''", "'") for v in re.findall(r"'((?:[^']|'')*)'", m[4])]
         return ((value.upper() if m[1] else value) in wanted) is not bool(m[3])
     if m := _BOUND.fullmatch(condition):
-        value = row[m[1]][:19]
+        value = str(row[m[1]])[:19]
         return value >= m[3] if m[2] == ">=" else value < m[3]
     # Raw SoQL of the caller's own: the tests check that it is sent as given.
     return True

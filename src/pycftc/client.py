@@ -79,6 +79,10 @@ from pycftc.incremental import (
     _last_date,  # For the last stored date
     _numeric,  # For the numeric columns
 )
+from pycftc.labels import (
+    _complete_labels,  # For each market's commodity, subgroup and group
+    _match_labels,  # For the markets that pass the label filters
+)
 from pycftc.query import (
     _DISTINCT,  # For spotting a distinct select
     _as_list,  # For listing filters
@@ -232,8 +236,10 @@ class CotClient(BaseClient):
             max_retries=max_retries,
             session=session,
         )
-        # Per-process memos of table metadata and market listings.
+        # Per-process memos of table metadata and market listings (as
+        # published, one row per code and set of names, and one row per code).
         self._meta: dict[str, dict[str, Any]] = {}
+        self._listings: dict[str, pd.DataFrame] = {}
         self._markets: dict[str, pd.DataFrame] = {}
 
     # ------------------------------------------------------------------ #
@@ -424,10 +430,8 @@ class CotClient(BaseClient):
         """
         if spec.dataset_id in self._markets:
             return self._markets[spec.dataset_id]
-        group = (
-            f"{CODE_COLUMN},{NAME_COLUMN},commodity_name,"
-            "commodity_subgroup_name,commodity_group_name"
-        )
+        listed = [CODE_COLUMN, NAME_COLUMN, *_LABELS.values()]
+        group = ",".join(listed)
         select = (
             f"{group},min({DATE_COLUMN}) as first_date,"
             f"max({DATE_COLUMN}) as last_date,count(*) as reports"
@@ -437,22 +441,22 @@ class CotClient(BaseClient):
             ("$group", group),
             ("$order", f"{CODE_COLUMN},last_date"),
         ]
-        raw = _typed(self._rows(spec.dataset_id, params))
+        raw = _typed(self._rows(spec.dataset_id, params), listed)
         columns = ["market_code", "market", "commodity", "subgroup", "group",
                    "first_date", "last_date", "reports", "names"]  # fmt: skip
         if raw.empty:
+            self._listings[spec.dataset_id] = raw
             return pd.DataFrame(columns=columns)
         raw["reports"] = pd.to_numeric(raw["reports"], errors="coerce")
         raw = raw.sort_values([CODE_COLUMN, "last_date"], kind="stable")
         by_code = raw.groupby(CODE_COLUMN, sort=True)
         latest = by_code.tail(1).set_index(CODE_COLUMN)
+        labels = _complete_labels(raw)
         table = pd.DataFrame(
             {
                 "market_code": latest.index,
                 "market": latest[NAME_COLUMN].to_numpy(),
-                "commodity": latest["commodity_name"].to_numpy(),
-                "subgroup": latest["commodity_subgroup_name"].to_numpy(),
-                "group": latest["commodity_group_name"].to_numpy(),
+                **{name: labels[c].to_numpy() for name, c in _LABELS.items()},
                 "first_date": by_code["first_date"].min().to_numpy(),
                 "last_date": by_code["last_date"].max().to_numpy(),
                 "reports": by_code["reports"].sum().to_numpy(),
@@ -462,6 +466,7 @@ class CotClient(BaseClient):
             },
             columns=columns,
         )
+        self._listings[spec.dataset_id] = raw
         self._markets[spec.dataset_id] = table
         return table
 
@@ -482,6 +487,12 @@ class CotClient(BaseClient):
         ``WTI-PHYSICAL`` in 2022) but keeps their code, so each code gets its
         latest name plus every name it has had (``names``), and the search
         looks through all of them.
+
+        ``commodity``, ``subgroup`` and ``group`` are the code's latest too.
+        The CFTC publishes some markets without a subgroup and group, such as
+        the E-mini S&P 500 and the Micro E-minis in the legacy and TFF
+        reports. They get those of the other markets of the same commodity
+        when these agree, and stay empty otherwise.
 
         Args:
             report (str): A report family, table key or Socrata id.
@@ -572,6 +583,54 @@ class CotClient(BaseClient):
         _log.info("Search %r matched markets %s", search, ", ".join(found))
         return found
 
+    def _label_exceptions(
+        self,
+        spec: Dataset,
+        labels: Mapping[str, Sequence[str]],
+        codes: Sequence[str] | None,
+    ) -> tuple[dict[str, list[str]], list[str]]:
+        """
+        This method finds the markets that a filter on the published labels gets wrong.
+
+        A market belongs to the commodity, subgroup and group that
+        :meth:`markets` lists, whatever its rows say. A warning names the
+        markets that a caller could expect and does not get.
+
+        Args:
+            spec (Dataset): The table.
+            labels (Mapping[str, Sequence[str]]): The filters given
+                (``commodity``, ``subgroup``, ``group``) and their upper-case
+                values.
+            codes (Sequence[str] | None): The codes already filtered on.
+
+        Returns:
+            tuple[dict[str, list[str]], list[str]]: For each filter's column
+            the codes that pass it whatever their rows say, and the codes to
+            leave out whatever their rows say.
+
+        Raises:
+            ValueError: If no market passes the filters.
+        """
+        if not labels:
+            return {}, []
+        table = self._market_table(spec).set_index("market_code")
+        listing = self._listings[spec.dataset_id]
+        if codes is not None:
+            table = table[table.index.isin(codes)]
+            listing = listing[listing[CODE_COLUMN].isin(codes)]
+        match = _match_labels(listing, table, labels)
+        asked = ", ".join(f"{name} {values}" for name, values in labels.items())
+        if not match.chosen:
+            among = f" among {codes}" if codes is not None else ""
+            why = "; see markets()"
+            if match.reasons:
+                why = f": {'; '.join(match.reasons)}"
+            msg = f"No {spec.key} market{among} has {asked}{why}."
+            raise ValueError(msg)
+        for reason in match.reasons:
+            _log.warning("%s: %s leaves out %s.", spec.key, asked, reason)
+        return match.also, match.without
+
     @overload
     def get_data(
         self,
@@ -655,7 +714,12 @@ class CotClient(BaseClient):
                 to codes through :meth:`markets` so renamed markets keep their
                 whole history.
             commodity (str | Iterable[str] | None): Commodity names
-                (``"CRUDE OIL"``, ``"WHEAT"``), ignoring case.
+                (``"CRUDE OIL"``, ``"WHEAT"``), ignoring case. A market belongs
+                to the commodity, subgroup and group that :meth:`markets`
+                lists, with its whole history, whatever its rows say: the
+                CFTC changes commodity names and leaves some subgroups and
+                groups empty. A warning names the markets for which a
+                subgroup or group is not known.
             subgroup (str | Iterable[str] | None): Commodity subgroups
                 (``"GRAINS"``), ignoring case.
             group (str | Iterable[str] | None): Commodity groups
@@ -670,8 +734,9 @@ class CotClient(BaseClient):
                 extra).
 
         An unknown report, a bad date bound, a filter given without a value
-        or a search that matches no market raises ``ValueError``; an error
-        answer from the portal raises ``RuntimeError``.
+        or a search, commodity, subgroup or group that matches no market
+        raises ``ValueError``; an error answer from the portal raises
+        ``RuntimeError``.
 
         Returns:
             pd.DataFrame | pl.DataFrame: The rows.
@@ -679,9 +744,9 @@ class CotClient(BaseClient):
         spec = _resolve(report, combined=combined)
         labels = _label_filters(commodity=commodity, subgroup=subgroup, group=group)
         codes = self._market_codes(spec, markets, search)
-        clause = _build_where(
-            codes, start, end, {_LABELS[k]: v for k, v in labels.items()}, where
-        )
+        also, without = self._label_exceptions(spec, labels, codes)
+        texts = {_LABELS[name]: values for name, values in labels.items()}
+        clause = _build_where(codes, start, end, texts, where, also, without)
         params = [("$order", f"{DATE_COLUMN},{CODE_COLUMN}")]
         if clause:
             params.insert(0, ("$where", clause))

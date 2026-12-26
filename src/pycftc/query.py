@@ -149,6 +149,8 @@ def _build_where(
     end: str | dt.date | None,
     text_filters: Mapping[str, object],
     where: str | None,
+    also: Mapping[str, Sequence[str]] | None = None,
+    without: Sequence[str] = (),
 ) -> str | None:
     """
     This function combines market codes, date bounds, text filters and raw SoQL into ``$where``.
@@ -160,6 +162,9 @@ def _build_where(
         text_filters (Mapping[str, object]): Column to value(s), matched
             ignoring case; ``None`` values are skipped.
         where (str | None): Extra raw SoQL condition.
+        also (Mapping[str, Sequence[str]] | None): Column of a text filter to
+            the market codes that pass it whatever the column holds.
+        without (Sequence[str]): Market codes to leave out.
 
     Returns:
         str | None: The clause, or ``None`` when there is nothing to filter.
@@ -174,7 +179,14 @@ def _build_where(
         parts.append(f"{DATE_COLUMN} < '{upper.isoformat()}'")
     for column, values in text_filters.items():
         if values is not None and (items := _as_list(values)):
-            parts.append(_in_clause(column, items, ignore_case=True))
+            part = _in_clause(column, items, ignore_case=True)
+            if also and also.get(column):
+                more = _in_clause(CODE_COLUMN, also[column], ignore_case=False)
+                part = f"({part} OR {more})"
+            parts.append(part)
+    if without:
+        left_out = ", ".join(_quote(v) for v in without)
+        parts.append(f"{CODE_COLUMN} NOT IN ({left_out})")
     if where:
         parts.append(f"({where})")
     return " AND ".join(parts) or None
