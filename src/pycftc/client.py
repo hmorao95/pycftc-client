@@ -1393,7 +1393,8 @@ class CotClient(BaseClient):
             )  # fmt: skip
             return fresh
         _log.info(
-            "%s: %s new to the file; fetched from %s, its first date",
+            "%s: %s new to the file; fetched from %s, its first date (for "
+            "earlier reports run once with an earlier start)",
             path, _some(new), f"{first:%Y-%m-%d}",
         )  # fmt: skip
         every = dict.fromkeys(("search", *_LABELS))
