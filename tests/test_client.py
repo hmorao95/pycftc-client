@@ -1095,21 +1095,25 @@ def test_update_takes_a_revision_for_what_it_is(
     assert len(client.update_csv(tmp_path / "s.csv", "supplemental", tidy=True)) == 1
 
 
+@pytest.mark.parametrize("tidy", [False, True])
 def test_update_refuses_another_report(
-    client: CotClient, fake: FakeSocrata, tmp_path: Path
+    client: CotClient, fake: FakeSocrata, tmp_path: Path, *, tidy: bool
 ) -> None:
-    """This function checks that a tidy file of one report is not updated with another."""
+    """This function checks that a file of one report is not updated or compared with another."""
     path = tmp_path / "x.csv"
-    client.update_csv(path, "disaggregated", tidy=True)
+    client.update_csv(path, "disaggregated", tidy=tidy)
     written = path.read_bytes()
     count = len(fake.calls)
-    message = "holds rows of the disaggregated report, but legacy was asked for"
-    with pytest.raises(ValueError, match=message):
-        client.update_csv(path, "legacy", tidy=True)
+    message = "holds rows of the disaggregated report, but {} was asked for"
+    # The report is named also when combined differs as well.
+    for asked in ("legacy", "legacy_combined"):
+        with pytest.raises(ValueError, match=message.format(asked)):
+            client.update_csv(path, asked, tidy=tidy)
     # It is seen before anything is fetched.
     assert len(fake.calls) == count
-    with pytest.raises(ValueError, match=message):
-        client.new_observations(path, "legacy", tidy=True)
+    for existing in (path, client.disaggregated(tidy=tidy)):
+        with pytest.raises(ValueError, match=message.format("legacy")):
+            client.new_observations(existing, "legacy", tidy=tidy)
     assert path.read_bytes() == written
 
 

@@ -6,6 +6,9 @@ from typing import TYPE_CHECKING  # For imports needed only by the type checker
 
 import pandas as pd  # For reading the stored CSV's dates
 
+from pycftc.fields import (
+    parse_field,  # For the trader categories of a wide extract
+)
 from pycftc.reports import (
     _CATEGORIES,  # For the categories of each report
     _TABLE_COLUMN,  # For the column that names a row's table
@@ -16,7 +19,7 @@ from pycftc.reports import (
 
 if TYPE_CHECKING:
     # Imported only for type checking; these names are used purely in annotations.
-    from collections.abc import Sequence  # For the column list type
+    from collections.abc import Iterable, Sequence  # For the column list types
     from pathlib import Path  # For the CSV path type
 
     from pycftc.reports import (
@@ -78,15 +81,20 @@ def _stored_rows(path: Path, column: str) -> pd.DataFrame:
     return rows.dropna(subset=[column])
 
 
-def _refuse_other_report(rows: pd.DataFrame, spec: Dataset, source: str) -> None:
+def _refuse_other_report(
+    rows: pd.DataFrame, columns: Iterable[str], spec: Dataset, source: str
+) -> None:
     """
     This function refuses an extract whose own rows say that they are from another table.
 
-    The tidy shape shows the report family by its trader categories; the wide
-    shape has the CFTC's column for futures only or combined.
+    The trader categories show the report family: the tidy shape has them in a
+    column, the wide shape in its column names. The wide shape also has the
+    CFTC's column for futures only or combined.
 
     Args:
-        rows (pd.DataFrame): The stored rows.
+        rows (pd.DataFrame): The stored rows, of which ``category`` and
+            ``futonly_or_combined`` are read.
+        columns (Iterable[str]): Every column of the extract.
         spec (Dataset): The table asked for.
         source (str): What holds the rows, for the message.
 
@@ -94,17 +102,18 @@ def _refuse_other_report(rows: pd.DataFrame, spec: Dataset, source: str) -> None
         ValueError: If any row is from another report, or from the report's
             other table.
     """
+    stored = {f.category for c in columns if (f := parse_field(c)) is not None}
     if "category" in rows:
         stored = set(rows["category"].dropna())
-        for report, categories in _CATEGORIES.items():
-            if report != spec.report and stored & categories:
-                msg = (
-                    f"{source} holds rows of the {report} report, but {spec.key} was "
-                    "asked for. Keep a file for each report; if this one was updated "
-                    "with both, delete it and fetch it again."
-                )
-                raise ValueError(msg)
-    elif _TABLE_COLUMN in rows:
+    for report, categories in _CATEGORIES.items():
+        if report != spec.report and stored & categories:
+            msg = (
+                f"{source} holds rows of the {report} report, but {spec.key} was "
+                "asked for. Keep a file for each report; if this one was updated "
+                "with both, delete it and fetch it again."
+            )
+            raise ValueError(msg)
+    if _TABLE_COLUMN in rows:
         kinds = rows[_TABLE_COLUMN].dropna().astype(str).str.lower()
         if (kinds.str.startswith("c") != spec.combined).any():
             raise ValueError(_other_table(spec, source))

@@ -714,7 +714,8 @@ class CotClient(BaseClient):
         name (lower case), measures as float64, the report date
         (``report_date_as_yyyy_mm_dd``, the day the positions are as of) as a
         timestamp. Since 14 December 2026 a market has two reports a week, and
-        the ``change`` columns count from the previous report. Rows are sorted by date, then market code.
+        the ``change`` columns count from the previous report. Rows are sorted
+        by date, then market code.
 
         With ``tidy=True`` the result is the long shape shared with the other
         wrappers: ``date``, ``market_code``, ``market``, ``measure``,
@@ -1301,7 +1302,7 @@ class CotClient(BaseClient):
         source = "The existing extract"
         if isinstance(existing, (str, Path)):
             source = str(existing)
-        _refuse_other_report(prior, spec, source)
+        _refuse_other_report(prior, prior.columns, spec, source)
         if tidy:
             self._refuse_twin(prior, fresh, spec, source)
         new = select_new(
@@ -1463,7 +1464,8 @@ class CotClient(BaseClient):
         options = dict(kwargs)
         stored = _stored_rows(path, date_col)
         if not stored.empty:
-            _refuse_other_report(stored, spec, str(path))
+            header = pd.read_csv(path, nrows=0).columns
+            _refuse_other_report(stored, header, spec, str(path))
             if "start" not in options:
                 last = stored[date_col].max() - pd.Timedelta(days=lookback_days)
                 options["start"] = max(last, stored[date_col].min()).date()
