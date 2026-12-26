@@ -58,7 +58,7 @@ from pycftc.reports import (
 )
 
 #: The package version (also in pyproject.toml and CITATION.cff).
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
     "BASE_URL",
