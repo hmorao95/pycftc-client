@@ -30,6 +30,11 @@ _TIDY_DIMS = ("market_code", "market", "measure", "category", "side", "crop")
 _TIDY_KEYS = ("date", "market_code", "measure", "category", "side", "crop")
 _TIDY_VALUES = ("value", "unit")
 
+# The column with a market's contract size, and what it holds where the CFTC
+# counts bushels instead of contracts: "(THOUSAND BUSHELS)".
+_SIZE_COLUMN = "contract_units"
+_BUSHELS = "THOUSAND BUSHELS"
+
 
 # --------------------------------------------------------------------------- #
 # Frames
@@ -95,6 +100,27 @@ def _typed(
     return frame
 
 
+def _in_bushels(frame: pd.DataFrame) -> pd.Series:
+    """
+    This function marks the rows whose positions the CFTC gives in thousand bushels.
+
+    The CFTC did so for grains of earlier years: the codes that ended in
+    December 1997 (corn ``002601``, Chicago wheat ``001601`` and others), a
+    few small markets until 2000, and mini soybeans (``005603``) until April
+    2010. Every other figure is a number of contracts.
+
+    Args:
+        frame (pd.DataFrame): The typed wide rows of one report.
+
+    Returns:
+        pd.Series: True for those rows.
+    """
+    if _SIZE_COLUMN not in frame:
+        return pd.Series(data=False, index=frame.index)
+    size = frame[_SIZE_COLUMN].astype("string").str.upper().str.strip("() ")
+    return size.eq(_BUSHELS).fillna(value=False).astype(bool)
+
+
 def _to_tidy(frame: pd.DataFrame) -> pd.DataFrame:
     """
     This function melts a wide COT frame to the tidy long shape.
@@ -103,7 +129,9 @@ def _to_tidy(frame: pd.DataFrame) -> pd.DataFrame:
     ``market_code``, ``market``, ``measure``, ``category``, ``side``,
     ``crop``, ``value`` (float64) and ``unit``. Empty cells are dropped. Rows
     are sorted by market code, measure, category, side, crop, then date, so
-    a market's series stays together across its renames.
+    a market's series stays together across its renames. Values are as
+    published; positions and changes that the CFTC gives in thousand bushels
+    (:func:`_in_bushels`) say so in ``unit``.
 
     Args:
         frame (pd.DataFrame): The typed wide rows of one report.
@@ -115,7 +143,7 @@ def _to_tidy(frame: pd.DataFrame) -> pd.DataFrame:
     ids = [DATE_COLUMN, CODE_COLUMN, NAME_COLUMN]
     long = (
         frame[[*ids, *fields]]
-        .melt(id_vars=ids, var_name="field")
+        .melt(id_vars=ids, var_name="field", ignore_index=False)
         .dropna(subset=["value"])
         .rename(
             columns={
@@ -127,7 +155,10 @@ def _to_tidy(frame: pd.DataFrame) -> pd.DataFrame:
     )
     for i, part in enumerate(Field._fields):
         long[part] = long["field"].map({c: f[i] for c, f in fields.items()})
-    long["unit"] = long["measure"].map(UNITS)
+    unit = long["measure"].map(UNITS)
+    # The melted rows keep the index of the wide row they come from.
+    in_bushels = long.index.isin(frame.index[_in_bushels(frame)])
+    long["unit"] = unit.mask(in_bushels & unit.eq("contracts"), _BUSHELS.lower())
     tidy = tidy_frame(long, _TIDY_DIMS)
     return tidy.sort_values([*_TIDY_KEYS[1:], "date"], kind="stable").reset_index(
         drop=True

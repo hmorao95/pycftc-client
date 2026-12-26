@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed
+
+- The tidy shape called the positions and changes of early grain markets
+  `contracts` where the CFTC counts thousand bushels (`contract_units` is
+  `(THOUSAND BUSHELS)`), so corn seemed to fall from 1,600,420 to 325,296
+  contracts in January 1998. The `unit` is now `thousand bushels` for these
+  rows; the values are as published, as before. It concerns the codes
+  `001601`, `001611`, `001621`, `002601`, `004601` and `005601` of the legacy
+  report, which end on 30 December 1997, a few small markets until 2000, and
+  mini soybeans (`005603`) until April 2010. All releases so far have the
+  fault. **Stored tidy files with such rows keep the old unit until these are
+  fetched again:** run `update_csv` once with `start` set to the first date of
+  the file. Wide files, and files that begin later, are not concerned.
+
 ## [0.3.0] - 2026-12-24
 
 ### Changed

@@ -182,7 +182,7 @@ regulator oversees it); use NYMEX Brent or ICE's own Commitments of Traders.
 
 | `measure` | What | `unit` |
 |---|---|---|
-| `positions` | contracts held (open interest when `category` is `all`) | `contracts` |
+| `positions` | contracts held (open interest when `category` is `all`) | `contracts` (early grains: `thousand bushels`) |
 | `change` | change in positions since the week before | `contracts` |
 | `pct_of_oi` | percent of open interest | `percent` |
 | `traders` | number of reportable traders | `traders` |
@@ -193,7 +193,11 @@ regulator oversees it); use NYMEX Brent or ICE's own Commitments of Traders.
 crop year; for markets without crop years `old` usually repeats `all` and
 `other` is zero).
 Contract sizes differ by market: see the wide frame's `contract_units`
-(`(CONTRACTS OF 1,000 BARRELS)`).
+(`(CONTRACTS OF 1,000 BARRELS)`). In some grain markets of earlier years the
+CFTC counts thousand bushels instead of contracts (`(THOUSAND BUSHELS)`), among
+them corn and wheat in the legacy report until December 1997. The figures stay
+as published; the tidy shape gives those positions and changes the unit
+`thousand bushels`.
 
 ## Output shapes
 
@@ -215,7 +219,7 @@ timestamp, codes trimmed. Rows are sorted by date, then market code.
 | `market_code`, `market` | the CFTC contract market code and the name published that week |
 | `measure`, `category`, `side`, `crop` | what the value measures (see above) |
 | `value` | float; empty cells are dropped |
-| `unit` | `contracts`, `percent` or `traders` |
+| `unit` | `contracts`, `percent` or `traders`; `thousand bushels` in some grain markets of earlier years |
 
 Rows are sorted by market code, measure, category, side and crop, then date,
 so a market's series stays together across renames.

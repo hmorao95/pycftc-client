@@ -37,7 +37,10 @@ class Field(NamedTuple):
     crop: str
 
 
-#: Unit of each measure of :class:`Field`.
+#: Unit of each measure of :class:`Field`. In the tidy shape ``positions`` and
+#: ``change`` have the unit ``thousand bushels`` instead where the CFTC counts
+#: them so: in grain markets of earlier years, such as corn (``002601``) until
+#: December 1997.
 UNITS: dict[str, str] = {
     "positions": "contracts",
     "change": "contracts",

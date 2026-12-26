@@ -36,6 +36,7 @@ from tests.fakes import (
     FakeResponse,  # For canned responses
     FakeSession,  # For the fake session
     FakeSocrata,  # For the fake Socrata service
+    _made_up,  # For made-up rows of a market
     _session_client,  # For a client on a fake session
 )
 
@@ -304,6 +305,36 @@ def test_tidy_legacy_crop_years(client: CotClient) -> None:
     assert spread["old"] == wide["noncomm_positions_spread"]
     assert spread["other"] == wide["noncomm_positions_spread_1"]
     assert spread["all"] > spread["old"] > spread["other"]
+
+
+def test_tidy_unit_of_the_old_grain_codes(client: CotClient, fake: FakeSocrata) -> None:
+    """This function checks that figures the CFTC gives in thousand bushels are not called contracts."""
+    grains = ("CORN", "GRAINS", "AGRICULTURE")
+    name = "CORN - CHICAGO BOARD OF TRADE"
+    cells = {"change_in_open_interest_all": "-5", "traders_tot_all": "7"}
+    fake.rows["6dca-aqww"] = [
+        *_made_up("002601", name, grains, "1997-12-30",
+                  contract_units="(THOUSAND BUSHELS)", **cells),
+        *_made_up("002602", name, grains, "1998-01-06",
+                  contract_units="(CONTRACTS OF 5,000 BUSHELS)", **cells),
+        # The CFTC gives some markets no units.
+        *_made_up("002603", name, grains, "1998-01-06", **cells),
+    ]  # fmt: skip
+    tidy = client.legacy(tidy=True)
+    units = tidy.set_index(["market_code", "measure"])["unit"].to_dict()
+    assert units == {
+        ("002601", "positions"): "thousand bushels",
+        ("002601", "change"): "thousand bushels",
+        ("002601", "traders"): "traders",
+        ("002602", "positions"): "contracts",
+        ("002602", "change"): "contracts",
+        ("002602", "traders"): "traders",
+        ("002603", "positions"): "contracts",
+        ("002603", "change"): "contracts",
+        ("002603", "traders"): "traders",
+    }
+    # The figures stay as published.
+    assert set(tidy.loc[tidy["measure"] == "positions", "value"]) == {1000.0}
 
 
 def test_tidy_drops_empty_cells(client: CotClient, fake: FakeSocrata) -> None:
