@@ -203,9 +203,9 @@ time.
   budget (autouse `throttle_sleeps`); `cli_logger_fixture` removes the CLI's
   log handlers after each test.
 - Feed the fake Socrata service in `tests/fakes.py` (`FakeSocrata.request`,
-  which applies the client's own filters in `$where` and pages the
-  fixtures; `_made_up` makes rows of a market up) by monkeypatching `CotClient._request` (the `client` fixture), or
-  pass a `FakeSession`.
+  which applies the client's own filters in `$where` and pages the fixtures)
+  by monkeypatching `CotClient._request` (the `client` fixture), or pass a
+  `FakeSession`. `_made_up` makes up the rows of a market.
 - New fixtures: trim live answers to a few rows; keep them small.
 - CLI tests drive fire directly: `fire.Fire(cli._Cli, command=[...])`; they
   patch `pycftc.cli.CotClient`.

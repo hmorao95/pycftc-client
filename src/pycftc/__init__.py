@@ -8,9 +8,10 @@ producers and merchants, swap dealers, managed money; dealers, asset managers,
 leveraged funds; index traders). The implementation lives in
 :mod:`pycftc.client` (the client), :mod:`pycftc.exceptions`,
 :mod:`pycftc.reports` (the tables), :mod:`pycftc.fields` (field names),
-:mod:`pycftc.query` (SoQL), :mod:`pycftc.frames`, :mod:`pycftc.incremental`
-and :mod:`pycftc.cli` (the command line); the names most callers need are
-re-exported here, so ``from pycftc import CotClient`` is enough.
+:mod:`pycftc.query` (SoQL), :mod:`pycftc.labels` (commodities and groups),
+:mod:`pycftc.frames`, :mod:`pycftc.incremental` and :mod:`pycftc.cli` (the
+command line); the names most callers need are re-exported here, so ``from
+pycftc import CotClient`` is enough.
 
 Exports:
     CotClient: The client for report listings, markets and positions.
