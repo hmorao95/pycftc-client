@@ -62,6 +62,13 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   again. **A file that was once updated so must be deleted and fetched again.**
 - A second, identical `update_csv` no longer adds reports from before the first
   date of a file that is shorter than the look-back.
+- A date with two readings, such as `01/11/2026`, now raises a `ValueError` that
+  asks for `YYYY-MM-DD`. It was read month first (11 January), while
+  `30/11/2026` was read day first. On the command line `--start 2026.10` is
+  October, not January. **Files made with such dates** may cover other weeks than
+  meant; fetch them again with the date written as `YYYY-MM-DD`.
+- A market code given as a number (`67651`) gets its leading zero back
+  (`067651`); it was sent without.
 - An empty `commodity`, `subgroup` or `group` filter (`[]`, `""`, an unset
   variable in `--commodity "$NAME"`) now raises a `ValueError`, as an empty
   `markets` does. It was dropped, so the whole table was fetched, and

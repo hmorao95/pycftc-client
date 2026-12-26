@@ -168,6 +168,19 @@ def test_cli_refuses_an_empty_filter(
     assert not (tmp_path / "outputs" / "x.csv").exists()
 
 
+def test_cli_keeps_a_month_as_typed(
+    cli: Any, fake: FakeSocrata, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """This function checks that 2026.10 stays October: as a number it is 2026.1, read as January."""
+    argv = ["pycftc-client", "tff", "--start", "2026.10", "--end", "2026.10"]
+    monkeypatch.setattr(sys, "argv", argv)
+    cli_module.main()
+    assert fake.wheres()[-1] == (
+        "report_date_as_yyyy_mm_dd >= '2026-10-01T00:00:00' "
+        "AND report_date_as_yyyy_mm_dd < '2026-11-01T00:00:00'"
+    )
+
+
 def test_split() -> None:
     """This function checks the splitting of multi-value arguments."""
     assert cli_module._split(None) is None

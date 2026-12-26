@@ -116,7 +116,12 @@ cot.update_csv("energy.csv", "disaggregated", markets=["067651", "023651"], tidy
 
 A single string is one value; pass a list for several. Filters combine with
 AND; `search` and `markets` together keep the searched markets among those
-codes.
+codes. A filter given without a value (`[]`, `""`) or that no market meets raises
+a `ValueError`.
+
+`start` and `end` are inclusive periods: a year (`2024`), a quarter (`2024-Q2`),
+a month (`2024-06`) or a day (`2024-06-04`). A date with two readings, such as
+`01/11/2026`, is refused.
 
 `query` pages through the rows in a fixed order: the one you pass, else the
 `group` columns or the row id. A `select` that starts with `distinct` is ordered

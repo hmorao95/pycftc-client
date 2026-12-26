@@ -25,6 +25,12 @@ if TYPE_CHECKING:
 # "distinct_n").
 _DISTINCT = re.compile(r"\s*distinct\b(?=\s*\S)", re.IGNORECASE)
 
+# A date that starts with the day or the month: "01/11/2026", "1.11.26".
+_DAY_OR_MONTH_FIRST = re.compile(r"\s*(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})\s*")
+
+# Characters in a CFTC contract market code.
+_CODE_LENGTH = 6
+
 # The alias that ends a selected column: "date_extract_y(d) as year".
 _ALIAS = re.compile(r"\sas\s+(`[^`]+`|\w+)$", re.IGNORECASE)
 
@@ -63,6 +69,24 @@ def _quote(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
+def _refuse_two_readings(text: str) -> None:
+    """
+    This function refuses a date that means one day when read day first and another month first.
+
+    Args:
+        text (str): A date bound.
+
+    Raises:
+        ValueError: If it is such a date, or its year has two digits.
+    """
+    if (m := _DAY_OR_MONTH_FIRST.fullmatch(text)) is None:
+        return
+    first, second, year = int(m[1]), int(m[3]), m[4]
+    if len(year) == 2 or (first != second and max(first, second) <= 12):  # ruff: ignore[magic-value-comparison] - digits, months
+        msg = f"The date {text!r} can be read in two ways; write it as YYYY-MM-DD."
+        raise ValueError(msg)
+
+
 def _bounds(
     start: str | dt.date | None, end: str | dt.date | None
 ) -> tuple[pd.Timestamp | None, pd.Timestamp | None]:
@@ -82,12 +106,16 @@ def _bounds(
         ``upper`` exclusive.
 
     Raises:
-        ValueError: If a bound cannot be parsed or ``start`` is after ``end``.
+        ValueError: If a bound cannot be parsed or can be read in two ways,
+            or if ``start`` is after ``end``.
     """
-    lower = period_start(str(start)) if start is not None else None
-    upper = None
+    lower = upper = None
+    if start is not None:
+        _refuse_two_readings(str(start))
+        lower = period_start(str(start))
     if end is not None:
         text = str(end)
+        _refuse_two_readings(text)
         upper = period_end(text)
         # A day (not a year/quarter/month label) parses to itself: include it.
         if upper == period_start(text) and upper == upper.normalize():
@@ -194,7 +222,10 @@ def _build_where(
 
 def _codes(values: object) -> list[str]:
     """
-    This function normalises market codes (``"067651"``, ``"06765t"``) to upper case.
+    This function normalises market codes (``"067651"``, ``"06765t"``) to the CFTC's form.
+
+    That is upper case and six characters: a code read as a number, by a
+    spreadsheet for example, has lost its leading zeros and gets them back.
 
     Args:
         values (object): One code or several.
@@ -202,7 +233,8 @@ def _codes(values: object) -> list[str]:
     Returns:
         list[str]: The codes.
     """
-    return [v.upper() for v in _as_list(values)]
+    codes = [v.upper() for v in _as_list(values)]
+    return [c.zfill(_CODE_LENGTH) if c.isdigit() else c for c in codes]
 
 
 def _split_columns(text: str) -> list[str]:
