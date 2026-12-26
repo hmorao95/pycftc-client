@@ -1,9 +1,10 @@
 """
 This module provides the client for the CFTC Commitments of Traders reports (Socrata API).
 
-Every Friday the U.S. Commodity Futures Trading Commission (CFTC) publishes the
-Commitments of Traders (COT): the open interest of each futures market as of
-the Tuesday before, broken down by trader category. Its Public Reporting
+The U.S. Commodity Futures Trading Commission (CFTC) publishes the Commitments
+of Traders (COT), the open interest of each futures market broken down by trader
+category: every Friday as of the Tuesday before until December 2026, and since
+then on Wednesday as of Monday and on Friday as of Wednesday. Its Public Reporting
 Environment, ``https://publicreporting.cftc.gov``, serves the reports through
 the Socrata (SODA) API: each report is a table with a four-by-four id
 (``72hh-3qpy``) that answers SoQL queries at ``/resource/<id>.json``, returning
@@ -19,12 +20,12 @@ This module hides that behind a small, typed client. :class:`CotClient`:
     report,
   * lists the markets of a report (:meth:`~CotClient.markets`) with every name
     a market code has had, so a search finds a market's whole history,
-  * fetches a report into a typed wide DataFrame, one row per market and week
-    as the CFTC publishes it (:meth:`~CotClient.get_data`, with one helper per
+  * fetches a report into a typed wide DataFrame, one row per market and
+    report as the CFTC publishes it (:meth:`~CotClient.get_data`, with one helper per
     report), filtered by market code, name, commodity, group and dates and
     paged for you,
   * reshapes it to the tidy long shape shared with the other wrappers
-    (``tidy=True``): one row per market, week, measure, trader category, side
+    (``tidy=True``): one row per market, report, measure, trader category, side
     and crop year, decoded from the CFTC's irregular field names
     (:func:`parse_field`),
   * runs any SoQL query (:meth:`~CotClient.query`), writes CSV/Excel/Parquet/
@@ -711,8 +712,9 @@ class CotClient(BaseClient):
         The default (wide) frame is the report as the CFTC publishes it: one
         row per market and report date, every column under its CFTC field
         name (lower case), measures as float64, the report date
-        (``report_date_as_yyyy_mm_dd``, the Tuesday the positions are as of)
-        as a timestamp. Rows are sorted by date, then market code.
+        (``report_date_as_yyyy_mm_dd``, the day the positions are as of) as a
+        timestamp. Since 14 December 2026 a market has two reports a week, and
+        the ``change`` columns count from the previous report. Rows are sorted by date, then market code.
 
         With ``tidy=True`` the result is the long shape shared with the other
         wrappers: ``date``, ``market_code``, ``market``, ``measure``,
@@ -1418,7 +1420,7 @@ class CotClient(BaseClient):
         **kwargs: Any,
     ) -> pd.DataFrame:
         """
-        This method incrementally updates a CSV with new and revised report weeks.
+        This method incrementally updates a CSV with new and revised reports.
 
         On the first run the full extract is written. Later runs re-fetch only
         from ``lookback_days`` before the last stored report date (the CFTC

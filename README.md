@@ -20,8 +20,8 @@ A small, typed Python wrapper for the
 [Commitments of Traders](https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm)
 (COT) reports of the U.S. Commodity Futures Trading Commission (CFTC).
 
-Every Friday the CFTC publishes, for each U.S. futures market, the open
-interest as of the Tuesday before, broken down by trader category: commercials
+Twice a week (once a week until December 2026) the CFTC publishes, for each U.S.
+futures market, the open interest broken down by trader category: commercials
 and non-commercials; producers and merchants, swap dealers and managed money;
 dealers, asset managers and leveraged funds; index traders. Its Public
 Reporting Environment serves the reports through a keyless Socrata API. This
@@ -37,7 +37,7 @@ wrapper handles its habits for you:
   codes and returns a market's **whole history**. The exception is six grain
   markets, which got [new codes in January 1998](#grain-codes-before-1998).
 - Returns the wide frame as the CFTC publishes it (one row per market and
-  week, numbers as numbers), or a **tidy long frame** with the measure, trader
+  report, numbers as numbers), or a **tidy long frame** with the measure, trader
   category, side (long, short, spread) and crop year decoded from the CFTC's
   irregular field names, plus units.
 - Lists the markets of each report with every name they have had, and the
@@ -157,12 +157,29 @@ reads any of them by family name, table key or Socrata id.
 In the supplemental report the commercial and non-commercial categories leave
 the index traders out (the CFTC's `NoCIT` columns); its totals include them.
 
+### Report dates
+
+The report date is the day the positions are as of. Until 8 December 2026 the
+reports came out once a week, on Fridays, with the positions of the Tuesday
+before (now and then another day). Since 16 December 2026 the CFTC [publishes all
+of them twice a week](https://www.cftc.gov/PressRoom/PressReleases/9336-26):
+Monday's positions on Wednesday and Wednesday's on Friday. So from the report of
+14 December 2026 on
+
+- a market has two rows a week; for a weekly series choose one report per week;
+- `change` covers the two or five days since the previous report, not a week;
+- the CFTC's `yyyy_report_week_ww` counts reports, not weeks (14, 16 and
+  21 December 2026 are "weeks" 50, 51 and 52).
+
+The legacy report was not weekly in its first years either: it has 437 reports
+for 1986 to 1997.
+
 ### Markets
 
 `markets(report, search, commodity, subgroup, group)` returns one row per
 CFTC contract market code: `market_code`, the latest `market` name,
 `commodity`, `subgroup`, `group`, `first_date`, `last_date`, `reports` (the
-number of weekly reports) and `names` (every name the code has had, newest
+number of reports) and `names` (every name the code has had, newest
 first). `search` matches any of those names or the code, ignoring case.
 
 A market belongs to the `commodity`, `subgroup` and `group` listed here, with
@@ -223,7 +240,7 @@ corn.loc[corn["unit"] == "thousand bushels", "value"] /= 5
 | `measure` | What | `unit` |
 |---|---|---|
 | `positions` | contracts held (open interest when `category` is `all`) | `contracts` (early grains: `thousand bushels`) |
-| `change` | change in positions since the week before | `contracts` |
+| `change` | change in positions since the previous report | `contracts` |
 | `pct_of_oi` | percent of open interest | `percent` |
 | `traders` | number of reportable traders | `traders` |
 | `concentration_gross`, `concentration_net` | percent of open interest held by the largest four (`top_4`) or eight (`top_8`) traders | `percent` |
@@ -246,7 +263,7 @@ as published; the tidy shape gives those positions and changes the unit
 The default frame is one row per market and report date, as the CFTC
 publishes it: every field under its CFTC name in lower case (misspellings
 included, such as `noncomm_postions_spread_all`), measures as float64,
-`report_date_as_yyyy_mm_dd` (the Tuesday the positions are as of) as a
+`report_date_as_yyyy_mm_dd` (the day the positions are as of) as a
 timestamp, codes trimmed. Rows are sorted by date, then market code.
 
 ### Tidy output
@@ -256,7 +273,7 @@ timestamp, codes trimmed. Rows are sorted by date, then market code.
 | Column | Holds |
 |---|---|
 | `date` | the report date (`datetime64[ns]`) |
-| `market_code`, `market` | the CFTC contract market code and the name published that week |
+| `market_code`, `market` | the CFTC contract market code and the name in that report |
 | `measure`, `category`, `side`, `crop` | what the value measures (see above) |
 | `value` | float; empty cells are dropped |
 | `unit` | `contracts`, `percent` or `traders`; `thousand bushels` in some grain markets of earlier years |
@@ -336,8 +353,8 @@ A faster rate raises `RateLimitError` (`from pycftc import RateLimitError`);
 
 A 429, 500, 502, 503 or 504 answer or a dropped connection is retried with
 exponential back-off (`max_retries`); a numeric `Retry-After` is waited out in
-full (up to 120 s; a longer one is not retried). The reports come out on
-Fridays at 3:30 pm Eastern with positions as of the Tuesday before (holidays
+full (up to 120 s; a longer one is not retried). The reports come out at 3:30 pm
+Eastern on Wednesdays and Fridays (see "Report dates" above; holidays
 shift the schedule).
 
 ## Command line

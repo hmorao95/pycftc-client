@@ -16,7 +16,7 @@ class Field(NamedTuple):
 
     Attributes:
         measure (str): ``positions`` (contracts held), ``change`` (change in
-            positions since the week before), ``pct_of_oi`` (percent of open
+            positions since the previous report), ``pct_of_oi`` (percent of open
             interest), ``traders`` (number of reportable traders),
             ``concentration_gross`` or ``concentration_net`` (percent of open
             interest held by the largest traders).

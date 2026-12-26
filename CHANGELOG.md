@@ -88,6 +88,12 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Documentation
 
+- The CFTC publishes the reports twice a week since 16 December 2026 (reports of
+  14, 16 and 21 December and so on). The documentation still said weekly, as of
+  Tuesday, and called `change` the change since the week before; it is the
+  change since the previous report, two or five days. The code never assumed a
+  week: stored files are right and need no rebuild. For a weekly series choose one
+  report per week from 14 December 2026.
 - The README and the docstrings said that market codes never change, so that a
   search returns the whole history. Six grain markets of the legacy report got
   new codes in January 1998 (corn `002601` became `002602`): their years 1986 to

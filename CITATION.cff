@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it using these metadata."
 title: "pycftc-client"
 abstract: >-
-  A small Python wrapper for the CFTC Commitments of Traders reports (legacy, disaggregated, Traders in Financial Futures and supplemental commodity index traders, futures only or combined with options) served by the CFTC Public Reporting Environment API. It fetches weekly positions, changes, shares of open interest, trader counts and concentration ratios by market and trader category into typed wide or tidy pandas or polars DataFrames, with market lookup across renames, incremental CSV updates and a command-line interface.
+  A small Python wrapper for the CFTC Commitments of Traders reports (legacy, disaggregated, Traders in Financial Futures and supplemental commodity index traders, futures only or combined with options) served by the CFTC Public Reporting Environment API. It fetches positions, changes, shares of open interest, trader counts and concentration ratios by market and trader category into typed wide or tidy pandas or polars DataFrames, with market lookup across renames, incremental CSV updates and a command-line interface.
 type: software
 authors:
   - family-names: "Morão"

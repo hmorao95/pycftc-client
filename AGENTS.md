@@ -7,7 +7,7 @@ may find it useful too.
 
 `pycftc-client` is a small, typed Python wrapper for the CFTC Commitments of
 Traders (COT) reports, served by the CFTC Public Reporting Environment
-(`publicreporting.cftc.gov`, a Socrata site): weekly open interest of U.S.
+(`publicreporting.cftc.gov`, a Socrata site): the open interest of U.S.
 futures markets by trader category, in the legacy, disaggregated, Traders in
 Financial Futures (TFF) and supplemental (commodity index traders) reports,
 futures only or combined with options. The import package is `pycftc`. It
@@ -121,7 +121,12 @@ because the next `uv run` reads `.python-version` and rebuilds `.venv` on 3.12.
   `yw9f-hn96` (all from 2006-06-13); supplemental CIT `4zgm-a668` (combined
   only, from 2006-01-03). A futures-only table and its combined twin have the
   same columns.
-- Rows are keyed by report date (`report_date_as_yyyy_mm_dd`, the Tuesday) and
+- Reports were weekly (Tuesday's positions, published on Friday) until 8
+  December 2026. Since 16 December 2026 they come out twice a week, Monday's
+  positions on Wednesday and Wednesday's on Friday (CFTC press release 9336-26).
+  `change` columns count from the previous report, and `yyyy_report_week_ww`
+  counts reports. No code may assume seven days or a Tuesday.
+- Rows are keyed by report date (`report_date_as_yyyy_mm_dd`) and
   `cftc_contract_market_code`: checked unique in all four families with a
   `$group`/`$having count(*)>1` query. The `id` column is `YYMMDD` + code +
   `F`/`C`.

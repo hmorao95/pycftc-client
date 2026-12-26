@@ -2,7 +2,7 @@
 This module is the public package interface for :mod:`pycftc`.
 
 This package wraps the CFTC Public Reporting Environment, which publishes the
-weekly Commitments of Traders (COT) reports: open interest in U.S. futures
+Commitments of Traders (COT) reports: open interest in U.S. futures
 markets broken down by trader category (commercials and non-commercials;
 producers and merchants, swap dealers, managed money; dealers, asset managers,
 leveraged funds; index traders). The implementation lives in
