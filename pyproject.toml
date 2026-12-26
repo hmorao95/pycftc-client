@@ -1,6 +1,6 @@
 [project]
 name = "pycftc-client"
-version = "0.3.0"
+version = "0.4.0"
 description = "Python wrapper for the CFTC Commitments of Traders reports: futures positioning by trader category (legacy, disaggregated, TFF, supplemental) as tidy time series."
 readme = "README.md"
 requires-python = ">=3.12"
